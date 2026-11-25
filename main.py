@@ -23,7 +23,7 @@ from kivy.uix.textinput import TextInput
 from onuchanger.android_wifi import on_android, save_and_connect
 from onuchanger import diagnose
 from onuchanger.update import AndroidInstaller, DownloadError, check_update, download_apk
-from onuchanger.base import CaptchaRequired, OnuError
+from onuchanger.base import CaptchaRequired, OnuError, WrongPassword
 from kivy.uix.anchorlayout import AnchorLayout
 from kivy.uix.image import Image as KivyImage
 from onuchanger.version import VERSION
@@ -406,6 +406,12 @@ KV = """
                 Hint:
                     text: root.wifi_note
                     height: (self.texture_size[1] + dp(4)) if root.wifi_note else 0
+                SoftButton:
+                    text: "Ocultar contraseña actual" if root.show_current else "Mostrar contraseña actual"
+                    height: dp(46) if root.can_wifi else 0
+                    opacity: 1 if root.can_wifi else 0
+                    disabled: not root.can_wifi
+                    on_release: root.show_current = not root.show_current
                 BoxLayout:
                     id: nets
                     orientation: "vertical"
@@ -579,6 +585,7 @@ class Root(BoxLayout):
     has_saved = BooleanProperty(False)  # hay usuario/contraseña guardados
     session_text = StringProperty("")
     devices_open = BooleanProperty(False)
+    show_current = BooleanProperty(False)   # «Mostrar contraseña actual» del Wi‑Fi
     main_view = BooleanProperty(False)   # sesión abierta y pantalla principal (no la de equipos)
     update_version = StringProperty("")
     update_notes = StringProperty("")
@@ -593,6 +600,7 @@ class Root(BoxLayout):
         super().__init__(**kw)
         self.conn = None
         self.net_rows = []   # (nombre, clave, repetir, WifiNetwork)
+        self._current_labels = []
         self.my_ip = ""
         self.ids.host.text = suggest_host()
         self.unlocked = _load_unlock()
@@ -622,6 +630,8 @@ class Root(BoxLayout):
                 result = work()
             except CaptchaRequired as e:      # la ONU pide el código de la imagen
                 self._captcha(e, lambda: self._run(work, on_ok, busy_text))
+            except WrongPassword as e:        # usuario o contraseña de la ONU incorrectos
+                self._wrong_password(str(e))
             except (OnuError, ValueError) as e:
                 self._done(None, str(e))
             except Exception as e:  # red caída, tiempo agotado, respuesta inesperada
@@ -723,6 +733,21 @@ class Root(BoxLayout):
     def _captcha_conn(self):
         """La conexión que está pidiendo el código (la de la sesión o la del «Conectar» en curso)."""
         return self.conn if self.conn is not None and self.conn.pending is not None else self._connecting
+
+    @mainthread
+    def _wrong_password(self, detail):
+        self.busy = False
+        self._msg("Contraseña incorrecta: revisa el usuario y la contraseña de la etiqueta.", ok=False)
+        extra = ""
+        low = detail.lower()
+        if "intento" in low or "bloque" in low:
+            extra = "\n\nCuidado: tras varios intentos fallidos la ONU se bloquea unos minutos."
+        if "una sola sesión" in low:
+            extra += "\n\nSi tienes el panel de la ONU abierto en el navegador, ciérralo."
+        self._alert("Contraseña incorrecta",
+                    "El usuario o la contraseña de la ONU no son correctos.\n\n"
+                    "Revisa los datos de la etiqueta de tu ONU (usuario y contraseña de acceso web, "
+                    "no la clave del Wi‑Fi) y vuelve a intentar." + extra, center=True)
 
     @mainthread
     def _done(self, callback, error):
@@ -868,6 +893,8 @@ class Root(BoxLayout):
         self.ids.nets.clear_widgets()
         self.ids.devs.clear_widgets()
         self.net_rows = []
+        self._current_labels = []
+        self.show_current = False
         disconnect(self._connecting)
         conn = Connection(self.ids.host.text, BRAND_KEYS[self.ids.brand.text], self.ids.user.text,
                           self.ids.admin.text)
@@ -917,6 +944,13 @@ class Root(BoxLayout):
             cf = Factory.Field(password=True, hint_text="Repite la nueva contraseña")
             box.add_widget(small("Nombre de la red"))
             box.add_widget(ti)
+            psk = n.extra.get("psk") or ""
+            cur = Label(text="", size_hint_y=None, height=0, opacity=0, font_size="15sp", markup=True,
+                        color=DARK, halign="left", valign="middle")
+            cur.bind(size=cur.setter("text_size"))
+            cur.psk = psk
+            box.add_widget(cur)
+            self._current_labels.append(cur)
             box.add_widget(small(f"Contraseña de la red {n.band}", top=dp(4)))
             box.add_widget(pw)
             box.add_widget(cf)
@@ -1060,6 +1094,15 @@ class Root(BoxLayout):
         popup.height = box.height + dp(92)
         popup.open()
 
+    def on_show_current(self, *_):
+        for lb in self._current_labels:
+            if self.show_current:
+                lb.text = (f"Contraseña actual: [b]{_esc(lb.psk)}[/b]" if lb.psk else
+                           "Contraseña actual: [i]esta ONU no la informa[/i]")
+                lb.height, lb.opacity = dp(26), 1
+            else:
+                lb.text, lb.height, lb.opacity = "", 0, 0
+
     def on_connected(self, *_):
         self.main_view = self.connected and not self.devices_open
 
@@ -1090,6 +1133,8 @@ class Root(BoxLayout):
         self.ids.nets.clear_widgets()
         self.ids.devs.clear_widgets()
         self.net_rows = []
+        self._current_labels = []
+        self.show_current = False
         self._msg("Sesión cerrada. Revisa los datos y pulsa Conectar.", ok=None)
 
     def forget_login(self):
@@ -1111,6 +1156,9 @@ class Root(BoxLayout):
         self._run(lambda: change_wifi_each(conn, items), self._changed, "Guardando en la ONU…")
 
     def _changed(self, result):
+        for lb, (_ti, _pw, _cf, n) in zip(self._current_labels, self.net_rows):
+            lb.psk = n.extra.get("psk") or lb.psk      # la contraseña nueva pasa a ser la actual
+        self.on_show_current()
         for ti, pw, cf, n in self.net_rows:
             pw.text = cf.text = ""
             if ti.text.strip():

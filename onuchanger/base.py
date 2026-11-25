@@ -40,6 +40,10 @@ class AuthError(OnuError):
     """Usuario o contraseña incorrectos, o cuenta bloqueada temporalmente."""
 
 
+class WrongPassword(AuthError):
+    """La ONU rechazó el usuario o la contraseña de inicio de sesión."""
+
+
 class CaptchaRequired(AuthError):
     """La ONU pide un código de verificación (imagen) para iniciar sesión.
 

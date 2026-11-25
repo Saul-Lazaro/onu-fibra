@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import random
 
-from ..base import (AuthError, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
+from ..base import (WrongPassword, AuthError, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
                     normalize_mac)
 
 LEGACY_KEY = b"opqrstuvwxyz{|}~"
@@ -125,7 +125,7 @@ class FiberhomeDriver(OnuDriver):
         if result == "2":
             raise AuthError("La ONU FiberHome bloqueó el acceso por intentos fallidos. Espera 1 minuto.")
         if result in ("1", "3"):
-            raise AuthError("La ONU FiberHome rechazó el usuario o la contraseña.")
+            raise WrongPassword("La ONU FiberHome rechazó el usuario o la contraseña.")
         if result == "4":
             raise AuthError("Otra persona tiene abierta la configuración de la ONU. Ciérrala e intenta de nuevo.")
         raise AuthError(f"La ONU FiberHome no aceptó el inicio de sesión (código {result or 'desconocido'}).")

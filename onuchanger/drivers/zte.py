@@ -30,7 +30,7 @@ import time
 import xml.etree.ElementTree as ET
 from urllib.parse import quote
 
-from ..base import (AuthError, Band, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
+from ..base import (WrongPassword, AuthError, Band, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
                     normalize_mac, validate_ssid, validate_wifi_password)
 
 # Clave que usan muchos firmwares ZTE cuando la página no publica la suya.
@@ -228,7 +228,7 @@ class ZteDriver(OnuDriver):
             msg = "La ONU ZTE rechazó el usuario o la contraseña."
             if int(res.get("lockingTime") or 0) > 0:
                 msg += f" Bloqueada por {res['lockingTime']} s tras varios intentos."
-            raise AuthError(msg)
+            raise WrongPassword(msg)
         self.sess_token = res.get("sess_token") or self.sess_token
         main = s.get(self._url("/"), timeout=self.timeout).text
         self.public_key = self._extract_public_key(main) or ""

@@ -601,8 +601,9 @@ def test_zte_legacy_change_wifi(ztel):
 
 
 def test_zte_legacy_wrong_password_single_attempt(ztel):
+    from onuchanger.base import WrongPassword
     conn = Connection(ztel.host, "zte", "admin", "mala")
-    with pytest.raises(AuthError, match="rechazó"):
+    with pytest.raises(WrongPassword, match="rechazó"):
         connect(conn)
     assert ztel.state["fails"] == 1                            # un solo intento: no se bloquea
 

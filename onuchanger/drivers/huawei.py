@@ -23,7 +23,7 @@ import base64
 import re
 from urllib.parse import quote
 
-from ..base import (AuthError, Band, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
+from ..base import (WrongPassword, AuthError, Band, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
                     js_constructors, normalize_mac, validate_ssid, validate_wifi_password)
 
 WLAN_PAGES = ("/html/amp/wlanbasic/WlanBasic.asp?2G", "/html/amp/wlanbasic/WlanBasic.asp?5G")
@@ -69,7 +69,7 @@ class HuaweiDriver(OnuDriver):
         r = s.post(self._url("/login.cgi"), data=body, timeout=self.timeout,
                    headers={"Content-Type": "application/x-www-form-urlencoded", "Referer": self._url("/")})
         if self._is_login_page(r.text):
-            raise AuthError("La ONU Huawei rechazó el usuario o la contraseña. Tras 3 intentos fallidos se "
+            raise WrongPassword("La ONU Huawei rechazó el usuario o la contraseña. Tras 3 intentos fallidos se "
                             "bloquea alrededor de 1 minuto.")
         if "Cookie" in r.cookies:   # la ONU entregó la cookie de sesión: quitar la de idioma inicial
             try:

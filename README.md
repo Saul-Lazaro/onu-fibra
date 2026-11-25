@@ -137,6 +137,12 @@ Ante cualquier otro error, el aviso ofrece **Abrir panel de la ONU** en el naveg
 **Salir de la aplicación** está en la pantalla inicial. Con la sesión iniciada, el
 botón **Cerrar sesión** vuelve a la pantalla inicial (los datos guardados se conservan).
 
+**Contraseña incorrecta:** si la ONU rechaza el usuario o la contraseña, la app muestra la
+ventana *Contraseña incorrecta* (error `WrongPassword` en los drivers).
+
+**Mostrar contraseña actual:** botón en la tarjeta del Wi‑Fi que muestra la contraseña actual
+de cada red (si la ONU la informa).
+
 **Wi‑Fi:** cada red (2.4 GHz y 5 GHz) tiene el título *Nombre de la red* con su casillero y,
 debajo, *Contraseña de la red* con sus dos casilleros;
 la red con la clave vacía conserva la suya. La app no tiene opción para apagar redes.

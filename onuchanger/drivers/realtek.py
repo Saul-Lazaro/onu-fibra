@@ -28,7 +28,7 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import quote
 
-from ..base import (AuthError, Band, CaptchaRequired, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
+from ..base import (WrongPassword, AuthError, Band, CaptchaRequired, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
                     normalize_mac, validate_wifi_password)
 
 SEC_NONE, SEC_WEP, SEC_WPA, SEC_WPA2, SEC_WPA_MIXED = 0, 1, 2, 4, 6
@@ -303,7 +303,7 @@ class RealtekDriver(OnuDriver):
             html2, page2 = self._login_page()
             raise self._captcha_error(html2, page2, wrong=True)
         if failed:
-            raise AuthError("La ONU rechazó el usuario o la contraseña. Tras varios intentos fallidos se "
+            raise WrongPassword("La ONU rechazó el usuario o la contraseña. Tras varios intentos fallidos se "
                             "bloquea unos minutos.")
         self._get("/admin/wlwpa.asp")   # confirma la sesión
         self.captcha_used = needs_code

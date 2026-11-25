@@ -23,7 +23,7 @@ import random
 import re
 from html.parser import HTMLParser
 
-from ..base import (AuthError, Band, CaptchaRequired, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
+from ..base import (WrongPassword, AuthError, Band, CaptchaRequired, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
                     normalize_mac, validate_ssid, validate_wifi_password)
 
 PAGE = "/getpage.gch?pid=1002&nextpage={}"
@@ -181,7 +181,7 @@ class ZteLegacyDriver(OnuDriver):
             self.captcha_used = True
         if re.search(r"User information is error|username or password|error de usuario", text, re.I) or (
                 not sid and "Frm_Logintoken" in text):
-            raise AuthError("La ONU ZTE rechazó el usuario o la contraseña. Ojo: tras 3 intentos fallidos "
+            raise WrongPassword("La ONU ZTE rechazó el usuario o la contraseña. Ojo: tras 3 intentos fallidos "
                             "se bloquea unos minutos. Si tienes el panel abierto en el navegador, ciérralo "
                             "(esta ONU acepta una sola sesión).")
         self.session_token = self._session_token(self._get("/template.gch", check=False))
