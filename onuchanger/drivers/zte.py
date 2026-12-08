@@ -30,7 +30,7 @@ import time
 import xml.etree.ElementTree as ET
 from urllib.parse import quote
 
-from ..base import (WrongPassword, AuthError, Band, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
+from ..base import (real_psk, WrongPassword, AuthError, Band, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
                     normalize_mac, validate_ssid, validate_wifi_password)
 
 # Clave que usan muchos firmwares ZTE cuando la página no publica la suya.
@@ -133,8 +133,12 @@ def _find_obj(objs: dict, part: str) -> list[dict]:
 
 
 def _uses_psk(ap: dict) -> bool:
-    return any(("PSK" in ap.get(f, "") or "SAE" in ap.get(f, ""))
-               for f in ("WPAAuthMode", "11iAuthMode", "WPA3AuthMode"))
+    fields = ("WPAAuthMode", "11iAuthMode", "WPA3AuthMode")
+    if any(ap.get(f) for f in fields):
+        return any(("PSK" in ap.get(f, "") or "SAE" in ap.get(f, "")) for f in fields)
+    # Firmwares que no informan el modo de autenticación: WPA/WPA2 con clave salvo que sea
+    # abierta (None) o WEP (Basic).
+    return ap.get("BeaconType", "11i") not in ("None", "Basic", "")
 
 
 ENCRYPTION_TYPES = {  # nombre del formulario -> campos que lo definen
@@ -304,18 +308,31 @@ class ZteDriver(OnuDriver):
     def get_wifi_networks(self) -> list[WifiNetwork]:
         objs, encode = self._ssid_conf()
         token = self.tmp_token
-        psks = {p.get("_InstID", "").rsplit(".PSK", 1)[0]: p.get("KeyPassphrase", "")
-                for p in objs.get("OBJ_WLANPSK_ID", [])}
+        psk_objs = objs.get("OBJ_WLANPSK_ID", [])
+        psks = {}
+        for p in psk_objs:
+            inst = p.get("_InstID", "")
+            ap_id = inst.rsplit(".PSK", 1)[0] if ".PSK" in inst else inst.rsplit(".", 1)[0]
+            val = p.get("KeyPassphrase") or p.get("PreSharedKey") or p.get("PSK") or ""
+            psks.setdefault(ap_id, val)
         nets = []
-        for ap in objs.get("OBJ_WLANAP_ID", []):
-            if not ap.get("_InstID"):
-                continue
-            psk = psks.get(ap["_InstID"], "")
+        aps = [ap for ap in objs.get("OBJ_WLANAP_ID", []) if ap.get("_InstID")]
+        for pos, ap in enumerate(aps):
+            psk = psks.get(ap["_InstID"])
+            if psk is None and len(psk_objs) == len(aps):      # mismo orden que las redes
+                p = psk_objs[pos]
+                psk = p.get("KeyPassphrase") or p.get("PreSharedKey") or ""
+            psk = psk or ""
             if psk and "KeyPassphrase" in encode:
-                psk = aes_decrypt(psk, token, token[::-1])
+                try:
+                    psk = aes_decrypt(psk, token, token[::-1])
+                except Exception:
+                    psk = ""
+            psk = real_psk(psk)
+            wep = ap.get("BeaconType") == "Basic"
             nets.append(WifiNetwork(id=ap["_InstID"], band=_band(ap), ssid=ap.get("ESSID", ""),
                                     enabled=ap.get("Enable") == "1",
-                                    extra={"psk": psk} if _uses_psk(ap) and psk else {}))
+                                    extra={"psk": psk} if psk and not wep else {}))
         if not nets:
             raise NotSupportedError("No se encontró la configuración Wi‑Fi en esta ONU ZTE.")
         return [n for n in nets if n.ssid or n.enabled]

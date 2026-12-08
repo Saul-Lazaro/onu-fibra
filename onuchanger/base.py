@@ -32,6 +32,14 @@ class Device:
     blocked: bool = False
 
 
+def real_psk(value) -> str:
+    """Devuelve la clave Wi‑Fi si es legible; '' si viene vacía o enmascarada (****, ●●●)."""
+    v = str(value or "").strip()
+    if not v or set(v) <= set("*•●·xX") or v.lower() in ("null", "undefined", "none"):
+        return ""
+    return v
+
+
 class OnuError(Exception):
     """Error genérico de la ONU."""
 

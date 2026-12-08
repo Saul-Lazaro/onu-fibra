@@ -23,7 +23,7 @@ import base64
 import re
 from urllib.parse import quote
 
-from ..base import (WrongPassword, AuthError, Band, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
+from ..base import (real_psk, WrongPassword, AuthError, Band, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
                     js_constructors, normalize_mac, validate_ssid, validate_wifi_password)
 
 WLAN_PAGES = ("/html/amp/wlanbasic/WlanBasic.asp?2G", "/html/amp/wlanbasic/WlanBasic.asp?5G")
@@ -166,10 +166,18 @@ class HuaweiDriver(OnuDriver):
                 enabled=(args[2] == "1") if has_enable else True,
                 extra={"instance": inst, "page": page})
         # Clave actual (si la página la publica): sirve para reconectar el celular al renombrar.
-        for args in js_constructors(html, "stPreSharedKey"):
-            m = re.search(r"WLANConfiguration\.(\d+)\.PreSharedKey\.1$", args[0] if args else "")
-            if m and int(m.group(1)) in nets and len(args) > 1 and args[1]:
-                nets[int(m.group(1))].extra["psk"] = args[1]
+        for ctor in ("stPreSharedKey", "stWlanWpa", "stWpa", "stKeyPassphrase"):
+            for args in js_constructors(html, ctor):
+                m = re.search(r"WLANConfiguration\.(\d+)\.", args[0] if args else "")
+                if not m or int(m.group(1)) not in nets or nets[int(m.group(1))].extra.get("psk"):
+                    continue
+                # El valor legible puede venir en cualquier posición (PreSharedKey vacío o en
+                # hexadecimal de 64 y KeyPassphrase al lado): se toma el primero de 8 a 63 caracteres.
+                for v in args[1:]:
+                    v = real_psk(v)
+                    if 8 <= len(v) <= 63 and not re.fullmatch(r"[0-9a-fA-F]{64}", v):
+                        nets[int(m.group(1))].extra["psk"] = v
+                        break
 
     def set_wifi(self, network: WifiNetwork, ssid: str | None = None, password: str | None = None) -> None:
         if ssid is None and password is None:

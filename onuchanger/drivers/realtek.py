@@ -28,7 +28,7 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import quote
 
-from ..base import (WrongPassword, AuthError, Band, CaptchaRequired, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
+from ..base import (real_psk, WrongPassword, AuthError, Band, CaptchaRequired, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
                     normalize_mac, validate_wifi_password)
 
 SEC_NONE, SEC_WEP, SEC_WPA, SEC_WPA2, SEC_WPA_MIXED = 0, 1, 2, 4, 6
@@ -376,8 +376,13 @@ class RealtekDriver(OnuDriver):
             for k, opt in enumerate(options):
                 extra = {"wlan_idx": idx, "k": k, "ssid_value": opt["value"],
                          "encrypt": int(arrays["_encrypt"].get(k, "0") or 0)}
-                if arrays["_wpaPSK"].get(k):
-                    extra["psk"] = arrays["_wpaPSK"][k]
+                psk = real_psk(arrays["_wpaPSK"].get(k))
+                if not psk and (k == 0 or opt.get("selected")):
+                    # Firmwares sin la lista _wpaPSK: la clave está en el casillero del formulario
+                    fld = {i.get("name"): i.get("value", "") for i in form["inputs"]}
+                    psk = real_psk(fld.get("pskValue") or fld.get("wpaPSK") or fld.get("psk") or "")
+                if psk:
+                    extra["psk"] = psk
                 nets.append(WifiNetwork(id=f"{idx}:{opt['value']}", band=band, ssid=opt["text"],
                                         enabled=not radio_off, extra=extra))
         if not nets:

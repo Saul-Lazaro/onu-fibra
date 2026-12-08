@@ -23,7 +23,7 @@ import random
 import re
 from html.parser import HTMLParser
 
-from ..base import (WrongPassword, AuthError, Band, CaptchaRequired, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
+from ..base import (real_psk, WrongPassword, AuthError, Band, CaptchaRequired, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
                     normalize_mac, validate_ssid, validate_wifi_password)
 
 PAGE = "/getpage.gch?pid=1002&nextpage={}"
@@ -248,7 +248,9 @@ class ZteLegacyDriver(OnuDriver):
                 continue
             inst = v.get("_InstID") or sec.get(i, {}).get("_InstID") or f"DEV.WIFI.AP{i + 1}"
             en = v.get("Enable", enabled.get(i, "1"))
-            psk = sec.get(i, {}).get("KeyPassphrase", "") or (sec.get(-1, {}).get("KeyPassphrase", "") if i == 0 else "")
+            sv = sec.get(i, {})
+            psk = real_psk(sv.get("KeyPassphrase") or sv.get("PreSharedKey") or "") or (
+                real_psk(sec.get(-1, {}).get("KeyPassphrase", "")) if i == 0 else "")
             nets.append(WifiNetwork(
                 id=str(i), ssid=v["ESSID"], band=_band_for(inst, i), enabled=str(en).strip() in ("1", "true"),
                 extra={"psk": psk, "inst": inst, "ssid_page": ssid_name, "sec_page": sec_name}))

@@ -632,3 +632,34 @@ def test_diagnostic_collects_login_page_without_password(realtek):
     assert "formLogin" in text and "Error: La ONU rechazó" in text
     assert "stdONU101" not in text                    # nunca la contraseña
     assert realtek.state.get("fails", 0) == 0          # no intentó iniciar sesión
+
+
+
+# --- Contraseña actual del Wi‑Fi en distintas versiones de firmware ------------------
+from onuchanger.base import real_psk
+
+
+def test_real_psk_ignores_masked_values():
+    assert real_psk("********") == "" and real_psk("●●●●●●") == "" and real_psk(None) == ""
+    assert real_psk(" MiClave123 ") == "MiClave123"
+
+
+def test_huawei_psk_in_third_argument(huawei):
+    huawei.state["psk_pos2"] = True
+    ov = connect(Connection(huawei.host, "huawei", "Epuser", "clave123"))
+    assert all(n.extra.get("psk") for n in ov.networks)
+
+
+def test_realtek_psk_without_js_array(realtek):
+    realtek.state["no_psk_array"] = True
+    ov = connect(Connection(realtek.host, "realtek", "admin", "stdONU101"))
+    assert ov.networks[0].extra.get("psk")
+
+
+def test_zte_psk_without_auth_mode(zte):
+    zte.state["no_authmode"] = True
+    ov = connect(Connection(zte.host, "zte", "user", "Zte#1234"))
+    assert {n.extra.get("psk") for n in ov.networks} >= {"pass2g-old"}
+    n = next(n for n in ov.networks if n.extra.get("psk") == "pass2g-old")
+    change_wifi_each(Connection(zte.host, "zte", "user", "Zte#1234"), [(n, None, "NuevaZte123", "NuevaZte123")])
+    assert any(a["psk"] == "NuevaZte123" for a in zte.state["aps"].values())

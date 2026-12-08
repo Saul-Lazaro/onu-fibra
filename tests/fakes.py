@@ -114,8 +114,12 @@ class HuaweiHandler(Base):
                 f'new stWlan("{hexesc(f"InternetGatewayDevice.LANDevice.1.WLANConfiguration.{i}")}",'
                 f'"{i}","{w["enable"]}","{hexesc(w["ssid"])}","1","11i")' for i, w in self.state["wlans"].items())
                 # La página también trae las claves (como la real) -- no se usan para escribir.
-            psk = ",".join(f'new stPreSharedKey("{hexesc(f"InternetGatewayDevice.LANDevice.1.WLANConfiguration.{i}.PreSharedKey.1")}","{hexesc(w["psk"])}","")'
-                           for i, w in self.state["wlans"].items())
+            if self.state.get("psk_pos2"):
+                psk = ",".join(f'new stPreSharedKey("{hexesc(f"InternetGatewayDevice.LANDevice.1.WLANConfiguration.{i}.PreSharedKey.1")}","","{hexesc(w["psk"])}")'
+                               for i, w in self.state["wlans"].items())
+            else:
+                psk = ",".join(f'new stPreSharedKey("{hexesc(f"InternetGatewayDevice.LANDevice.1.WLANConfiguration.{i}.PreSharedKey.1")}","{hexesc(w["psk"])}","")'
+                               for i, w in self.state["wlans"].items())
             return self.send(self.page(f"var WlanArr = new Array({rows},null); var wpaPskKey = new Array({psk},null);"))
         if p.path == "/html/bbsp/wlanmacfilter/wlanmacfilter.asp":
             rows = ",".join(
@@ -252,7 +256,8 @@ class ZteHandler(Base):
         if tag == "wlan_wlansssidconf_lua.lua":
             if st.get("view") != "wlanBasic":
                 return self.xml("", "SessionTimeout")
-            aps = "".join("<Instance>" + _para("_InstID", i) + "".join(_para(k, v) for k, v in a.items() if k != "psk")
+            hide = ("psk", "11iAuthMode") if st.get("no_authmode") else ("psk",)   # firmware sin el campo de autenticación
+            aps = "".join("<Instance>" + _para("_InstID", i) + "".join(_para(k, v) for k, v in a.items() if k not in hide)
                           + "</Instance>" for i, a in st["aps"].items())
             psks = "".join("<Instance>" + _para("_InstID", f"{i}.PSK1") +
                            _para("KeyPassphrase", aes_encrypt(a["psk"], st["tmp"], st["tmp"][::-1])) + "</Instance>"
@@ -517,7 +522,8 @@ function on_submit(){{ with(document.forms[0]){{ username.value=username1.value;
         if p.path == "/admin/wlwpa.asp":
             arrays = "".join(
                 f"_wlan_mode[{k}]=0;\n\t_encrypt[{k}]={s['encrypt']};\n\t_enable1X[{k}]=0;\n\t_wpaAuth[{k}]=2;\n"
-                f"\t_wpaPSKFormat[{k}]=0;\n\t_wpaPSK[{k}]='{s['psk']}';\n\t_wpaGroupRekeyTime[{k}]='{s['rekey']}';\n"
+                f"\t_wpaPSKFormat[{k}]=0;\n" + ("" if st.get("no_psk_array") else f"\t_wpaPSK[{k}]='{s['psk']}';\n") +
+                f"\t_wpaGroupRekeyTime[{k}]='{s['rekey']}';\n"
                 f"\t_uCipher[{k}]={s['u']};\n\t_wpa2uCipher[{k}]={s['u2']};\n\t_wlan_isNmode[{k}]=1;\n"
                 f"\t_dotIEEE80211W[{k}]={s['dot11w']};\n\t_sha256[{k}]={s['sha']};\n"
                 for k, s in enumerate(w["ssids"]))
@@ -529,7 +535,7 @@ function on_submit(){{ with(document.forms[0]){{ username.value=username1.value;
 <select name=wpaSSID>{opts}</select><select id="security_method" name="security_method"></select>
 <input type="hidden" name="wepEnabled" value="ON" checked>
 <input name="wpaAuth" type="radio" value="psk"><input type="checkbox" name="wpa2ciphersuite_a" value=1>
-<input type="password" name="pskValue" value=""><input id="radius_ip" name="radiusIP" value="0.0.0.0">
+<input type="password" name="pskValue" value="{w['ssids'][0]['psk'] if st.get('no_psk_array') else ''}"><input id="radius_ip" name="radiusIP" value="0.0.0.0">
 <input type="hidden" value="/admin/wlwpa.asp" name="submit-url">
 <input type="hidden" name="wlan_idx" value={st['idx']}>{self.csrf_input()}</form></html>""")
         if p.path == "/boaform/admin/formWirelessTbl":
