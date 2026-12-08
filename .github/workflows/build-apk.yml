@@ -45,6 +45,17 @@ jobs:
         run: |
           pip install git+https://github.com/kivy/buildozer
           pip install legacy-cgi setuptools "cython==0.29.34"
+          # buildozer elige la última versión de build-tools aunque sea de prueba (p. ej.
+          # 38.0.0-rc1) y la pide con un nombre que no existe: se ignoran las versiones rc/beta.
+          BZ=$(python -c "import buildozer.targets.android as m; print(m.__file__)")
+          python - "$BZ" <<'PYEOF'
+          import sys, pathlib
+          p = pathlib.Path(sys.argv[1]); s = p.read_text()
+          old = "            version = package_name.split(';')[1]\n"
+          new = old + "            if any(t in version for t in ('rc', 'alpha', 'beta')):\n                continue\n"
+          if old in s and "'rc', 'alpha'" not in s:
+              p.write_text(s.replace(old, new)); print("buildozer: se ignoran build-tools de prueba")
+          PYEOF
 
       # Guarda el SDK/NDK y lo ya compilado: la 1.ª vez tarda ~30 min, luego mucho menos.
       - uses: actions/cache@v4
