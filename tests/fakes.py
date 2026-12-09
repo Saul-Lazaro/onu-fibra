@@ -471,6 +471,15 @@ class RealtekHandler(Base):
     def login_page(self):
         st = self.state
         st["code"] = str(random.randint(1000, 9999))
+        if st.get("v4"):    # firmware V4.0.0: username/password + challenge + postSecurityFlag
+            return self.send("""<html><head><script src="/common.js"></script><script>
+function setpass(obj){ obj.isclick = 1; postTableEncrypt(document.cmlogin.postSecurityFlag, document.cmlogin); }
+</script></head><body><form action="/boaform/admin/formLogin" method="POST" name="cmlogin">
+<input type="hidden" name="challenge"><div>XPON&nbsp;ONU</div>
+<input type="text" name="username"><input type="password" name="password">
+<input type="submit" value="Login" name="save" onclick="setpass(this)"><input type="reset" value="Reset" name="reset">
+<input type="hidden" value="/admin/login.asp" name="submit-url"><input type="hidden" name="postSecurityFlag" value="">
+</form></body></html>""")
         return self.send(f"""<html><head><title>{st['brand']} XPON ONU</title><script>
 function on_submit(){{ with(document.forms[0]){{ username.value=username1.value; psd.value=psd1.value; submit(); }} }}
 </script></head><body><form action=/boaform/admin/formLogin method=POST name="cmlogin">
@@ -537,7 +546,8 @@ function on_submit(){{ with(document.forms[0]){{ username.value=username1.value;
 <input name="wpaAuth" type="radio" value="psk"><input type="checkbox" name="wpa2ciphersuite_a" value=1>
 <input type="password" name="pskValue" value="{w['ssids'][0]['psk'] if st.get('no_psk_array') else ''}"><input id="radius_ip" name="radiusIP" value="0.0.0.0">
 <input type="hidden" value="/admin/wlwpa.asp" name="submit-url">
-<input type="hidden" name="wlan_idx" value={st['idx']}>{self.csrf_input()}</form></html>""")
+<input type="hidden" name="wlan_idx" value={st['idx']}>{self.csrf_input() if not st.get("v4") else ""}
+{'<input type="hidden" name="encodekey0" value=""><input type="hidden" name="encodepskValue" value=""><input type="submit" name="save" value="Apply Changes"><input type="hidden" name="postSecurityFlag" value="">' if st.get("v4") else ""}</form></html>""")
         if p.path == "/boaform/admin/formWirelessTbl":
             idx = int(q.get("wlan_idx", st["idx"]))
             rows = "".join(f"<tr bgcolor=#b7b7b7><td><font size=2>{m}</td><td><font size=2>10</td></tr>"
@@ -582,8 +592,25 @@ function on_submit(){{ with(document.forms[0]){{ username.value=username1.value;
     def do_POST(self):
         st = self.state
         p = urlsplit(self.path)
-        form = parse_qsl(self.body(), keep_blank_values=True)
+        raw = self.body()
+        form = parse_qsl(raw, keep_blank_values=True)
         f = dict(form)
+        if st.get("v4"):
+            # La ONU recalcula la suma sobre el cuerpo recibido (sin postSecurityFlag)
+            from onuchanger.drivers.realtek import post_security_flag
+            head, _, flag = raw.rpartition("&postSecurityFlag=")
+            data = [tuple(kv.split("=", 1)) for kv in head.split("&") if kv]
+            from urllib.parse import unquote_plus
+            got = post_security_flag([(k, unquote_plus(v)) for k, v in data])
+            if not flag or str(got) != flag:
+                st["bad_flags"] = st.get("bad_flags", 0) + 1
+                return self.err("postSecurityFlag check failed")
+        if p.path == "/boaform/admin/formLogin" and st.get("v4"):
+            if f.get("username") == st["user"] and f.get("password") == st["password"] and f.get("save") == "Login":
+                st["logged"] = True
+                return self.send("<html><script>top.location='/';</script></html>")
+            st["fails"] += 1
+            return self.login_page()
         if p.path == "/boaform/admin/formLogin":
             ok = (f.get("username") == st["user"] and f.get("psd") == st["password"]
                   and f.get("verification_code") == st["code"] and f.get("csrftoken") == st["csrf"])
@@ -594,7 +621,7 @@ function on_submit(){{ with(document.forms[0]){{ username.value=username1.value;
             return self.send("<html><script>top.location='/';</script></html>")
         if not st["logged"]:
             return self.login_page()
-        if f.get("csrftoken") != st["csrf"]:
+        if not st.get("v4") and f.get("csrftoken") != st["csrf"]:
             return self.err("csrf token invalid")
         if p.path == "/boaform/admin/formLogout":
             st["logged"] = False
@@ -643,6 +670,11 @@ function on_submit(){{ with(document.forms[0]){{ username.value=username1.value;
                     if not f.get("sha256"):
                         return self.err("sha256")
                     s["sha"] = int(f["sha256"])
+            if st.get("v4") and f.get("wpaAuth") == "psk":
+                import base64
+                if "pskValue" in f or not f.get("encodepskValue"):
+                    return self.err("Invalid PSK value")
+                f["pskValue"] = base64.b64decode(f["encodepskValue"]).decode()
             if f.get("wpaAuth") == "psk":
                 if not f.get("pskFormat"):
                     return self.err("No PSK format")

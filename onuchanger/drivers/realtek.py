@@ -145,6 +145,53 @@ def _enc(v) -> str:
     return quote(str(v), safe="-_.!~*'()")
 
 
+def _js_enc(v) -> str:
+    """Como encodeURIComponent + los reemplazos de postTableEncrypt (! ' ( ) ~ y espacio = +)."""
+    return quote(str(v), safe="-_.*").replace("~", "%7E").replace("%20", "+")
+
+
+def _js_name(k) -> str:
+    return str(k).replace("[", "%5B").replace("]", "%5D")
+
+
+def _int32(x: int) -> int:
+    return ((x + 2 ** 31) % 2 ** 32) - 2 ** 31
+
+
+def post_security_flag(fields: list[tuple[str, str]]) -> int:
+    """Réplica exacta de postTableEncrypt() de common.js (firmware Realtek nuevo, p. ej.
+    V4.0.0): suma de 16 bits sobre "campo=valor&..." sin postSecurityFlag ni csrftoken."""
+    data = "".join(f"{_js_name(k)}={_js_enc(v)}&" for k, v in fields
+                   if k not in ("postSecurityFlag", "csrftoken"))
+    csum, i, n = 0, 0, len(data)
+    c = [ord(ch) for ch in data]
+    while i < n:
+        if i + 4 > n:
+            if i < n:
+                csum += _int32(c[i] << 24)
+            if i + 1 < n:
+                csum += _int32(c[i + 1] << 16)
+            if i + 2 < n:
+                csum += _int32(c[i + 2] << 8)
+            break
+        csum += _int32(c[i] << 24) + _int32(c[i + 1] << 16) + _int32(c[i + 2] << 8) + c[i + 3]
+        i += 4
+    v = _int32(csum)
+    csum = (v & 0xFFFF) + (v >> 16)
+    csum &= 0xFFFF
+    return (~csum) & 0xFFFF
+
+
+def form_body(fields: list[tuple[str, str]], security_flag: bool) -> str:
+    """Cuerpo del POST. Con postSecurityFlag se codifica igual que el navegador (la ONU
+    recalcula la suma sobre lo que recibe) y la bandera va al final."""
+    if not security_flag:
+        return "&".join(f"{k}={_enc(v)}" for k, v in fields)
+    rest = [(k, v) for k, v in fields if k != "postSecurityFlag"]
+    rest.append(("postSecurityFlag", str(post_security_flag(rest))))
+    return "&".join(f"{_js_name(k)}={_js_enc(v)}" for k, v in rest)
+
+
 class RealtekDriver(OnuDriver):
     brand = "V‑SOL / OptiTimes"
     default_username = "admin"
@@ -181,7 +228,8 @@ class RealtekDriver(OnuDriver):
         return self._get(f"{self.prefix}/formWlanRedirect?redirect-url={page}&wlan_idx={wlan_idx}")
 
     def _post(self, handler: str, fields: list[tuple[str, str]], referer: str) -> str:
-        body = "&".join(f"{k}={_enc(v)}" for k, v in fields)
+        body = form_body(fields, getattr(self, "security_flag", False) or
+                         any(k == "postSecurityFlag" for k, _ in fields))
         r = self.session.post(self._url(f"{self.prefix}/{handler}"), data=body, timeout=60,
                               headers={"Content-Type": "application/x-www-form-urlencoded",
                                        "Referer": self._url(referer), "Origin": self.host})
@@ -258,9 +306,15 @@ class RealtekDriver(OnuDriver):
         auto_code = (forms.ids.get("check_code") or {}).get("value", "")
         has_img = find_captcha_image(html) is not None
         fields, needs_code = [], False
+        self.security_flag = any(i.get("name") == "postSecurityFlag" for i in form["inputs"])
+        clicked = False
         for i in form["inputs"]:
             name = i.get("name")
             typ = i.get("type", "text").lower()
+            if typ == "submit" and name and self.security_flag and not clicked:
+                fields.append((name, i.get("value", "")))   # el navegador envía el botón pulsado
+                clicked = True
+                continue
             if not name or typ in ("button", "submit", "reset", "image"):
                 continue
             if typ in ("checkbox", "radio") and "checked" not in i:
@@ -287,7 +341,7 @@ class RealtekDriver(OnuDriver):
             sel = next((o for o in opts["options"] if o["selected"]), opts["options"][0] if opts["options"] else None)
             if name and sel:
                 fields.append((name, sel["value"]))
-        body = "&".join(f"{k}={_enc(v)}" for k, v in fields)
+        body = form_body(fields, self.security_flag)
         r = self.session.post(self._url(action), data=body,
                               timeout=self.timeout, headers={"Content-Type": "application/x-www-form-urlencoded",
                                                              "Referer": page, "Origin": self.host})
@@ -328,7 +382,15 @@ class RealtekDriver(OnuDriver):
             fields = hidden_fields(form) if form else []
         except Exception:
             fields = []
-        self.session.post(self._url(f"{self.prefix}/formLogout"), data="&".join(f"{k}={_enc(v)}" for k, v in fields),
+        flag = getattr(self, "security_flag", False)
+        if flag:
+            # Como el navegador: botón Logout pulsado + página de retorno, con la suma de verificación
+            names = {k for k, _ in fields}
+            if "save" not in names:
+                fields = [("save", "Logout")] + fields
+            if "submit-url" not in names:
+                fields.append(("submit-url", "/admin/login.asp"))
+        self.session.post(self._url(f"{self.prefix}/formLogout"), data=form_body(fields, flag),
                           timeout=5, headers={"Content-Type": "application/x-www-form-urlencoded"})
 
     # --- bandas -------------------------------------------------------------
@@ -431,7 +493,18 @@ class RealtekDriver(OnuDriver):
         rekey = arr["_wpaGroupRekeyTime"].get(k, "")
         if rekey:
             fields.append(("gk_rekey", rekey))
-        fields += [("pskFormat", "0"), ("pskValue", password)]
+        fields += [("pskFormat", "0")]
+        names = {n for n, _ in fields}
+        if "encodepskValue" in names:
+            # Firmware nuevo (p. ej. V4.0.0): la clave va en base64 en encodepskValue y el
+            # casillero pskValue se desactiva (no se envía), igual que saveChanges().
+            import base64
+            enc64 = base64.b64encode(password.encode("utf-8")).decode()
+            fields = [(n, enc64 if n == "encodepskValue" else v) for n, v in fields]
+        else:
+            fields.append(("pskValue", password))
+        if getattr(self, "security_flag", False) or "postSecurityFlag" in names:
+            fields.append(("save", "Apply Changes"))       # botón pulsado (entra en la suma)
         self._post("formWlEncrypt", fields, "/admin/wlwpa.asp")
 
         _, _, after = self._security(idx)

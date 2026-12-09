@@ -663,3 +663,34 @@ def test_zte_psk_without_auth_mode(zte):
     n = next(n for n in ov.networks if n.extra.get("psk") == "pass2g-old")
     change_wifi_each(Connection(zte.host, "zte", "user", "Zte#1234"), [(n, None, "NuevaZte123", "NuevaZte123")])
     assert any(a["psk"] == "NuevaZte123" for a in zte.state["aps"].values())
+
+
+
+# --- Realtek con firmware V4.0.0 (postSecurityFlag + clave en base64) -----------------
+from onuchanger.drivers.realtek import post_security_flag
+
+
+def test_post_security_flag_matches_onu_javascript():
+    # Valores calculados por postTableEncrypt() de la propia ONU (common.js, firmware V4.0.0-240520)
+    assert post_security_flag([("challenge", ""), ("username", "admin"), ("password", "a b!c"), ("save", "Login"),
+                               ("submit-url", "/admin/login.asp")]) == 32154
+    assert post_security_flag([("x", "ñandú~(1)"), ("pw", "Q*w'e.r-t_y"), ("submit.htm?index.htm", "Send")]) == 17448
+    assert post_security_flag([("a", "1")]) == 28060
+
+
+def test_realtek_v4_login_and_change_password(realtek):
+    realtek.state["v4"] = True
+    conn = Connection(realtek.host, "realtek", "admin", "stdONU101")
+    ov = connect(conn)
+    assert ov.networks and realtek.state.get("bad_flags", 0) == 0
+    n = ov.networks[0]
+    change_wifi_each(conn, [(n, None, "Nueva V4 clave!", "Nueva V4 clave!")])
+    w = realtek.state["wlan"][int(n.extra["wlan_idx"])]
+    assert any(s["psk"] == "Nueva V4 clave!" for s in w["ssids"]) and realtek.state.get("bad_flags", 0) == 0
+
+
+def test_realtek_v4_wrong_password(realtek):
+    from onuchanger.base import WrongPassword
+    realtek.state["v4"] = True
+    with pytest.raises(WrongPassword):
+        connect(Connection(realtek.host, "realtek", "admin", "mala"))

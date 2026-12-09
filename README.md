@@ -85,6 +85,19 @@ No incluye la contraseña ni intenta iniciar sesión. Código: `onuchanger/diagn
 Pendiente con diagnóstico: OptiTimes **ZX8414DW** (interfaz azul Realtek, firmware V2.0,
 LATIN_AMERICA_CONFIG).
 
+## Realtek con firmware nuevo (V4.0.0, «XPON ONU» azul)
+
+Revisado en una ONU real (firmware V4.0.0‑240520):
+
+- Login `formLogin` con `username`/`password` (sin cifrar), `challenge` vacío y
+  **`postSecurityFlag`**: suma de 16 bits de `postTableEncrypt()` (common.js) sobre
+  «campo=valor&…» en orden, incluido el botón pulsado (`save=Login`). La ONU la recalcula
+  sobre lo que recibe; se envía con la misma codificación que el navegador. Réplica:
+  `post_security_flag()` en `realtek.py` (verificada contra la función de la ONU).
+- Clave Wi‑Fi (`formWlEncrypt`): va en base64 en `encodepskValue` (sin `pskValue`) más
+  `save=Apply Changes` y `postSecurityFlag`. La clave actual sigue en `_wpaPSK[]`.
+- Todas las peticiones (también *Logout* y bloqueo) llevan `postSecurityFlag`.
+
 ## V‑SOL / OptiTimes con código de verificación
 
 Algunas ONUs Realtek (V‑SOL, OptiTimes) piden un **código de verificación** al iniciar sesión:
