@@ -531,14 +531,16 @@ function on_submit(){{ with(document.forms[0]){{ username.value=username1.value;
         if p.path == "/admin/wlwpa.asp":
             arrays = "".join(
                 f"_wlan_mode[{k}]=0;\n\t_encrypt[{k}]={s['encrypt']};\n\t_enable1X[{k}]=0;\n\t_wpaAuth[{k}]=2;\n"
-                f"\t_wpaPSKFormat[{k}]=0;\n" + ("" if st.get("no_psk_array") else f"\t_wpaPSK[{k}]='{s['psk']}';\n") +
+                f"\t_wpaPSKFormat[{k}]=0;\n" + ("" if st.get("no_psk_array") else
+                f"\t_wpaPSK[{k}]='{__import__('base64').b64encode(s['psk'].encode()).decode() if st.get('v4') else s['psk']}';\n") +
                 f"\t_wpaGroupRekeyTime[{k}]='{s['rekey']}';\n"
                 f"\t_uCipher[{k}]={s['u']};\n\t_wpa2uCipher[{k}]={s['u2']};\n\t_wlan_isNmode[{k}]=1;\n"
                 f"\t_dotIEEE80211W[{k}]={s['dot11w']};\n\t_sha256[{k}]={s['sha']};\n"
                 for k, s in enumerate(w["ssids"]))
             opts = "".join(f'<option value="{i}">{s["ssid"]}</option>' for i, s in enumerate(w["ssids"]))
             return self.send(f"""<html><script>var _encrypt=new Array();
-{arrays}ssid_num={len(w['ssids'])};</script>
+{arrays}ssid_num={len(w['ssids'])};
+{"function loadKey(wpaPSK){ with(document.formEncrypt){ pskValue.value = decode64(wpaPSK); } }" if st.get("v4") else ""}</script>
 <form action=/boaform/admin/formWlEncrypt method=POST name="formEncrypt">
 <input type=hidden name="wlanDisabled" value={"ON" if w.get("disabled") else "OFF"}><input type=hidden name="isNmode" value=0>
 <select name=wpaSSID>{opts}</select><select id="security_method" name="security_method"></select>

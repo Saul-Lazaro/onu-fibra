@@ -94,8 +94,10 @@ Revisado en una ONU real (firmware V4.0.0‑240520):
   «campo=valor&…» en orden, incluido el botón pulsado (`save=Login`). La ONU la recalcula
   sobre lo que recibe; se envía con la misma codificación que el navegador. Réplica:
   `post_security_flag()` en `realtek.py` (verificada contra la función de la ONU).
+- La clave actual en `_wpaPSK[]` viene en **base64** (la página hace `decode64`): la app la
+  decodifica para mostrarla y comparar.
 - Clave Wi‑Fi (`formWlEncrypt`): va en base64 en `encodepskValue` (sin `pskValue`) más
-  `save=Apply Changes` y `postSecurityFlag`. La clave actual sigue en `_wpaPSK[]`.
+  `save=Apply Changes` y `postSecurityFlag`.
 - Todas las peticiones (también *Logout* y bloqueo) llevan `postSecurityFlag`.
 
 ## V‑SOL / OptiTimes con código de verificación

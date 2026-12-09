@@ -150,6 +150,16 @@ def _js_enc(v) -> str:
     return quote(str(v), safe="-_.*").replace("~", "%7E").replace("%20", "+")
 
 
+def _b64_text(v) -> str:
+    """Decodifica una clave en base64 (como decode64() de la ONU); si no lo es, la deja igual."""
+    import base64
+    import binascii
+    try:
+        return base64.b64decode(str(v), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return str(v)
+
+
 def _js_name(k) -> str:
     return str(k).replace("[", "%5B").replace("]", "%5D")
 
@@ -428,6 +438,10 @@ class RealtekDriver(OnuDriver):
         arrays = {n: js_array(html, n) for n in ("_encrypt", "_wpaAuth", "_wpaPSKFormat", "_wpaPSK", "_uCipher",
                                                    "_wpa2uCipher", "_wpaGroupRekeyTime", "_dotIEEE80211W",
                                                    "_sha256", "_wlan_isNmode", "_enable1X")}
+        # Firmware nuevo (V4.0.0): _wpaPSK[] viene en base64 y la página hace
+        # pskValue.value = decode64(wpaPSK). Se decodifica igual para mostrar/comparar.
+        if re.search(r"pskValue\.value\s*=\s*decode64\s*\(", html):
+            arrays["_wpaPSK"] = {k: _b64_text(v) for k, v in arrays["_wpaPSK"].items()}
         return form, options, arrays
 
     def get_wifi_networks(self) -> list[WifiNetwork]:

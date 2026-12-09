@@ -683,6 +683,10 @@ def test_realtek_v4_login_and_change_password(realtek):
     conn = Connection(realtek.host, "realtek", "admin", "stdONU101")
     ov = connect(conn)
     assert ov.networks and realtek.state.get("bad_flags", 0) == 0
+    # La clave actual viene en base64 en la página: se muestra decodificada
+    w0 = realtek.state["wlan"]
+    real = {s["psk"] for w in w0.values() for s in w["ssids"]}
+    assert {n.extra.get("psk") for n in ov.networks if n.extra.get("psk")} <= real
     n = ov.networks[0]
     change_wifi_each(conn, [(n, None, "Nueva V4 clave!", "Nueva V4 clave!")])
     w = realtek.state["wlan"][int(n.extra["wlan_idx"])]
