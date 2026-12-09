@@ -275,14 +275,14 @@ def test_realtek_password_keeps_security_settings(realtek):
         nets = {n.ssid: n for n in d.get_wifi_networks()}
         d.set_wifi(nets["Familia-5G"], password="NuevaClave2026")
         d.set_wifi(nets["Familia"], password="NuevaClave2026")
-        with pytest.raises(NotSupportedError):
-            d.set_wifi(nets["Familia"], ssid="OtroNombre", password="NuevaClave2026")
+        d.set_wifi(nets["Familia"], ssid="OtroNombre", password="NuevaClave2026")   # nombre y clave
+        assert realtek.state["wlan"][1]["ssids"][0]["ssid"] == "OtroNombre"
     s5, s24 = w[0]["ssids"][0], w[1]["ssids"][0]
     # Clave cambiada; WPA2 + PMF opcional + SHA256 intactos en 5 GHz
     assert (s5["psk"], s5["encrypt"], s5["u2"], s5["dot11w"], s5["sha"]) == ("NuevaClave2026", 4, 2, 1, 1)
     # Mixto WPA/WPA2 con TKIP+AES intacto en 2.4 GHz
     assert (s24["psk"], s24["encrypt"], s24["u"], s24["u2"]) == ("NuevaClave2026", 6, 3, 3)
-    assert s24["ssid"] == "Familia"
+    assert s24["ssid"] == "OtroNombre"
 
 
 def test_realtek_open_network_gets_wpa2(realtek):
@@ -321,8 +321,9 @@ def test_realtek_service_overview_optitimes():
     with FakeServer(RealtekHandler, realtek_state("OPTICTIMES")) as srv:
         conn = Connection(srv.host, None, "", "stdONU101")
         ov = connect(conn)
-        assert conn.brand_name == "OptiTimes" and not ov.can_rename
-        assert "solo cambia la clave" in ov.wifi_note and len(ov.networks) == 3
+        assert conn.brand_name == "OptiTimes" and ov.can_rename
+        assert "solo cambia la clave" not in ov.wifi_note and len(ov.networks) == 3
+        assert [bool(n.extra.get("no_rename")) for n in ov.networks].count(True) == 1   # red de invitados
         msg = change_wifi(conn, [(ov.networks[1], None)], "ClaveCasa77", "ClaveCasa77").message
         assert "Familia (2.4GHz: clave)" in msg
 
@@ -698,3 +699,35 @@ def test_realtek_v4_wrong_password(realtek):
     realtek.state["v4"] = True
     with pytest.raises(WrongPassword):
         connect(Connection(realtek.host, "realtek", "admin", "mala"))
+
+
+
+def _rename_check(realtek, v4):
+    realtek.state["v4"] = v4
+    conn = Connection(realtek.host, "realtek", "admin", "stdONU101")
+    ov = connect(conn)
+    assert ov.can_rename
+    n24 = next(n for n in ov.networks if n.band == "2.4GHz" and n.extra.get("ssid_value") in ("0", 0))
+    n5 = next(n for n in ov.networks if n.band == "5GHz")
+    res = change_wifi_each(conn, [(n24, "Casa Nueva", "", ""), (n5, "Casa Nueva 5G", "", "")])
+    assert realtek.state.get("bad_basic") is None, realtek.state.get("bad_basic")
+    w = realtek.state["wlan"]
+    assert w[1]["ssids"][0]["ssid"] == "Casa Nueva" and w[0]["ssids"][0]["ssid"] == "Casa Nueva 5G"
+    assert w[1]["basic"]["chan"] == "0" and w[0]["basic"]["band"] == "75"        # nada más cambió
+    assert "Casa Nueva" in res.message and realtek.state.get("bad_flags", 0) == 0
+
+
+def test_realtek_rename_ssid(realtek):
+    _rename_check(realtek, v4=False)
+
+
+def test_realtek_v4_rename_ssid(realtek):
+    _rename_check(realtek, v4=True)
+
+
+def test_realtek_guest_ssid_rename_not_supported(realtek):
+    conn = Connection(realtek.host, "realtek", "admin", "stdONU101")
+    ov = connect(conn)
+    guest = next(n for n in ov.networks if str(n.extra.get("ssid_value")) != "0")
+    with pytest.raises(Exception, match="principal"):
+        change_wifi_each(conn, [(guest, "Otra", "", "")])

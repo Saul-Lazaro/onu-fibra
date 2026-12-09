@@ -99,6 +99,11 @@ Revisado en una ONU real (firmware V4.0.0‑240520):
 - Clave Wi‑Fi (`formWlEncrypt`): va en base64 en `encodepskValue` (sin `pskValue`) más
   `save=Apply Changes` y `postSecurityFlag`.
 - Todas las peticiones (también *Logout* y bloqueo) llevan `postSecurityFlag`.
+- **Nombre de la red** (`wlbasic.asp` → `formWlanSetup`, red principal de cada banda): la
+  página fija banda/ancho/canal/potencia por JavaScript al cargar
+  (`document.wlanSetup.X.value = N`, `defaultChan`); la app los lee igual, calcula
+  `basicrates`/`operrates`/`Band2G5GSupport` como `saveChanges()` y confirma releyendo.
+  Las redes extra (Multiple AP) siguen solo con cambio de clave.
 
 ## V‑SOL / OptiTimes con código de verificación
 

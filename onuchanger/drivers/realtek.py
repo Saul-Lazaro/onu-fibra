@@ -28,7 +28,7 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import quote
 
-from ..base import (real_psk, WrongPassword, AuthError, Band, CaptchaRequired, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
+from ..base import (validate_ssid, real_psk, WrongPassword, AuthError, Band, CaptchaRequired, Device, NotSupportedError, OnuDriver, OnuError, WifiNetwork,
                     normalize_mac, validate_wifi_password)
 
 SEC_NONE, SEC_WEP, SEC_WPA, SEC_WPA2, SEC_WPA_MIXED = 0, 1, 2, 4, 6
@@ -205,7 +205,7 @@ def form_body(fields: list[tuple[str, str]], security_flag: bool) -> str:
 class RealtekDriver(OnuDriver):
     brand = "V‑SOL / OptiTimes"
     default_username = "admin"
-    can_rename_wifi = False
+    can_rename_wifi = True     # red principal de cada banda (formWlanSetup); las extra (Multiple AP) no
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -459,15 +459,104 @@ class RealtekDriver(OnuDriver):
                     psk = real_psk(fld.get("pskValue") or fld.get("wpaPSK") or fld.get("psk") or "")
                 if psk:
                     extra["psk"] = psk
+                if str(opt["value"]) != "0":
+                    extra["no_rename"] = True        # red extra (Multiple AP): solo la clave
                 nets.append(WifiNetwork(id=f"{idx}:{opt['value']}", band=band, ssid=opt["text"],
                                         enabled=not radio_off, extra=extra))
         if not nets:
             raise NotSupportedError("El Wi‑Fi de esta ONU está apagado o no se pudo leer.")
         return nets
 
+    # --- nombre de la red (wlbasic.asp -> formWlanSetup) --------------------
+    def _basic_fields(self, html: str) -> list[tuple[str, str]]:
+        """Formulario wlanSetup con los valores ACTUALES, como lo envía el navegador.
+
+        Varios selects (banda, ancho, canal, potencia…) no vienen marcados en el HTML: la
+        página los fija al cargar con `document.wlanSetup.X.value = N;` /
+        `.selectedIndex = N;` y `defaultChan=N`. Se leen igual para no cambiar nada más.
+        """
+        form = find_form(parse_forms(html), "formWlanSetup")
+        if form is None:
+            raise NotSupportedError("No se encontró la configuración básica del Wi‑Fi en esta ONU.")
+        js_val = {m.group(1): m.group(2).strip().strip("'\"") for m in re.finditer(
+            r"document\.wlanSetup\.(\w+)\.value\s*=\s*('[^']*'|\"[^\"]*\"|[\w.-]+)\s*;", html)}
+        js_idx = {m.group(1): int(m.group(2)) for m in re.finditer(
+            r"document\.wlanSetup\.(\w+)\.selectedIndex\s*=\s*(\d+)\s*;", html)}
+        js_off = set(re.findall(r"document\.wlanSetup\.(\w+)\.disabled\s*=\s*true", html))
+        m = re.search(r"\bdefaultChan\s*=\s*(\d+)", html)
+        if m and "chan" not in js_val:
+            js_val["chan"] = m.group(1)
+        fields: list[tuple[str, str]] = []
+        for i in form["inputs"]:
+            name, typ = i.get("name"), i.get("type", "text").lower()
+            if not name or typ in ("button", "submit", "reset", "image") or name in js_off or "disabled" in i:
+                continue
+            if typ in ("checkbox", "radio") and "checked" not in i:
+                continue
+            fields.append((name, js_val.get(name, i.get("value", ""))))
+        sel_text = {}
+        for name, sel in form["selects"].items():
+            opts = sel["options"]
+            if not name or not opts or name in js_off:
+                continue
+            if name in js_val:
+                o = next((o for o in opts if o["value"] == js_val[name]), None)
+            elif name in js_idx and js_idx[name] < len(opts):
+                o = opts[js_idx[name]]
+            else:
+                o = next((o for o in opts if o["selected"]), opts[0])
+            if o is None:
+                raise OnuError(f"No se pudo leer el valor actual de «{name}» en esta ONU.")
+            sel_text[name] = o["text"]
+            fields.append((name, o["value"]))
+        vals = dict(fields)
+        if vals.get("chanwid") != "1":          # banda lateral solo aplica con 40 MHz (la página la desactiva)
+            fields = [(k, v) for k, v in fields if k != "ctlband"]
+        if vals.get("wl_limitstanum", "0") == "0":
+            fields = [(k, v) for k, v in fields if k != "wl_stanum"]
+        # Igual que saveChanges(): banda del texto del modo y tasas según el modo
+        band_text = sel_text.get("band", "")
+        upd = {"Band2G5GSupport": "1" if band_text[:1] == "2" else "2"} if band_text else {}
+        if "band" in vals and vals.get("wlanDisabled") != "ON":
+            band = int(vals["band"]) + 1
+            basic = oper = 0
+            if band & 1:
+                basic |= 0xF
+                oper |= 0xF
+            if (band & 2) or (band & 4):
+                oper |= 0xFF0
+                if not band & 1:
+                    basic = 0x1F0
+            if band & 8:
+                if not band & 3:
+                    oper |= 0xFFF
+                basic = 0xF if band & 1 else 0x1F0 if band & 2 else 0xF
+            oper |= basic
+            upd.update({"basicrates": str(basic), "operrates": str(oper)})
+        return [(k, upd.get(k, v)) for k, v in fields]
+
+    def _rename(self, network: WifiNetwork, ssid: str) -> None:
+        validate_ssid(ssid)
+        if str(network.extra.get("ssid_value", "0")) != "0":
+            raise NotSupportedError("Por ahora la app solo cambia el nombre de la red principal de cada banda.")
+        idx = network.extra["wlan_idx"]
+        html = self._page("/admin/wlbasic.asp", idx)
+        fields = [(k, ssid if k == "ssid" else v) for k, v in self._basic_fields(html)]
+        if "ssid" not in dict(fields):
+            raise NotSupportedError("No se encontró el nombre de la red en la configuración de esta ONU.")
+        if getattr(self, "security_flag", False) or any(k == "postSecurityFlag" for k, _ in fields):
+            fields.append(("save", "Apply Changes"))
+        self._post("formWlanSetup", fields, "/admin/wlbasic.asp")
+        after = self._page("/admin/wlbasic.asp", idx)
+        form = find_form(parse_forms(after), "formWlanSetup")
+        now = next((i.get("value", "") for i in (form or {}).get("inputs", []) if i.get("name") == "ssid"), None)
+        if now is not None and now != ssid:
+            raise OnuError("La ONU aceptó la petición pero el nombre de la red no cambió.")
+        network.ssid = ssid
+
     def set_wifi(self, network: WifiNetwork, ssid: str | None = None, password: str | None = None) -> None:
         if ssid is not None and ssid != network.ssid:
-            raise NotSupportedError("En esta ONU la app todavía solo puede cambiar la clave, no el nombre.")
+            self._rename(network, ssid)
         if password is None:
             return
         validate_wifi_password(password)

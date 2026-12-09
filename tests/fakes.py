@@ -522,12 +522,45 @@ function on_submit(){{ with(document.forms[0]){{ username.value=username1.value;
             return
         w = st["wlan"][st["idx"]]
         if p.path == "/admin/wlbasic.asp":
-            return self.send(f"""<html><form action=/boaform/admin/formWlanSetup method=POST name="wlanSetup">
-<input type="checkbox" name="wlanDisabled" value=OFF><select size=1 name=band></select>
-<input type=text name=ssid value="{w['ssids'][0]['ssid']}"><input type='checkbox' name='wlHide' value=0>
-<input type="hidden" value="/admin/wlbasic.asp" name="submit-url"><input type="hidden" name="basicrates" value=0>
+            # Como la ONU real (V4.0.0): los selects se fijan por JavaScript al cargar
+            cfg = w.setdefault("basic", {"band": "10" if w["band"] == "1" else "75", "chanwid": "3",
+                                         "chan": "0" if w["band"] == "1" else "36", "txpower": 0})
+            bands = ('<option value="0">2.4 GHz (B)</option><option value="1">2.4 GHz (G)</option>'
+                     '<option value="7">2.4 GHz (N)</option><option value="10">2.4 GHz (B+G+N)</option>'
+                     if w["band"] == "1" else
+                     '<option value="3">5 GHz (A)</option><option value="11">5 GHz (A+N)</option>'
+                     '<option value="75">5 GHz (A+N+AC)</option>')
+            chans = "".join(f'<option value="{c}">{c or "Auto"}</option>' for c in
+                            ([0] + list(range(1, 14)) if w["band"] == "1" else [0, 36, 40, 44, 149]))
+            return self.send(f"""<html><head><script>var wlan_idx= {st['idx']};</script></head>
+<body onload="on_init();"><form action=/boaform/admin/formWlanSetup method=POST name="wlanSetup">
+<input type="checkbox" name="wlanDisabled" value=OFF><select size=1 name=band>{bands}</select>
+<select name="mode"><option value="0" selected>AP</option><option value="1">Client</option></select>
+<input type=button name="multipleAP" value="Multiple AP">
+<input type=text name=ssid value="{w['ssids'][0]['ssid']}">
+<select name="chanwid"><option value="0">20MHz</option><option value="1">40MHz</option><option value="3">20/40MHz</option></select>
+<select name="ctlband"><option value="0">Upper</option><option value="1">Lower</option></select>
+<select name="chan">{chans}</select>
+<select name="txpower"><option value="0">100%</option><option value="1">70%</option><option value="2">50%</option></select>
+<input type="text" name="tx_restrict" value="0"><input type="text" name="rx_restrict" value="0">
+<select name="wl_limitstanum"><option value="0">Disabled</option><option value="1">Enabled</option></select>
+<input type="text" name="wl_stanum" value="">
+<input type="checkbox" name="repeaterEnabled" value="ON">
+<input type="hidden" value="/admin/wlbasic.asp" name="submit-url">
+<input type="submit" value="Apply Changes" name="save" onclick="return saveChanges(this)">
+<input type="hidden" name="basicrates" value=0><input type="hidden" name="operrates" value=0>
 <input type="hidden" name="wlan_idx" value={st['idx']}><input type="hidden" name="Band2G5GSupport" value={w['band']}>
-{self.csrf_input()}</form></html>""")
+{'<input type="hidden" name="postSecurityFlag" value="">' if st.get("v4") else self.csrf_input()}</form>
+<script>
+    regDomain=19
+defaultChan={cfg['chan']}
+document.wlanSetup.band.value = {cfg['band']};
+document.wlanSetup.chanwid.value = {cfg['chanwid']};
+document.wlanSetup.ctlband.value = 0;
+document.wlanSetup.txpower.selectedIndex = {cfg['txpower']};
+document.wlanSetup.wl_limitstanum.selectedIndex = 0;
+document.wlanSetup.wl_stanum.disabled = true;
+</script></body></html>""")
         if p.path == "/admin/wlwpa.asp":
             arrays = "".join(
                 f"_wlan_mode[{k}]=0;\n\t_encrypt[{k}]={s['encrypt']};\n\t_enable1X[{k}]=0;\n\t_wpaAuth[{k}]=2;\n"
@@ -686,6 +719,26 @@ function on_submit(){{ with(document.forms[0]){{ username.value=username1.value;
             if f.get("gk_rekey"):
                 s["rekey"] = f["gk_rekey"]
             return self.ok(f.get("submit-url", "/"))
+        if p.path == "/boaform/admin/formWlanSetup":
+            cfg = w.get("basic") or {}
+            # Rechaza si el formulario cambia algo más que el nombre (como haría un reenvío mal hecho)
+            want = {"band": cfg.get("band"), "chanwid": cfg.get("chanwid"), "chan": cfg.get("chan"),
+                    "txpower": str(cfg.get("txpower", 0)), "mode": "0", "wl_limitstanum": "0"}
+            bad = {k: (f.get(k), v) for k, v in want.items() if v is not None and f.get(k) != v}
+            band = int(f.get("band", "0")) + 1      # misma fórmula que saveChanges() de la ONU
+            exp_basic = 0
+            if (band & 2) or (band & 4):
+                exp_basic = 0 if band & 1 else 0x1F0
+            if band & 1:
+                exp_basic |= 0xF
+            if band & 8:
+                exp_basic = 0xF if band & 1 else 0x1F0 if band & 2 else 0xF
+            if bad or "ctlband" in f or "wl_stanum" in f or "wlanDisabled" in f or not f.get("ssid") \
+                    or f.get("basicrates") != str(exp_basic) or f.get("Band2G5GSupport") != str(w["band"]):
+                st["bad_basic"] = bad or dict(f)
+                return self.err("invalid basic settings")
+            w["ssids"][0]["ssid"] = f["ssid"]
+            return self.ok("/admin/wlbasic.asp")
         if p.path == "/boaform/admin/formWlAc":
             if f.get("setFilterMode"):
                 w["ac_mode"] = int(f["wlanAcEnabled"][0])

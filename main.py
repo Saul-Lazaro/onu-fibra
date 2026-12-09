@@ -937,8 +937,9 @@ class Root(BoxLayout):
                           bold=True, color=DARK, halign="left", valign="middle")
             title.bind(size=title.setter("text_size"))
             box.add_widget(title)
-            ti = Factory.Field(text=n.ssid, hint_text=f"Nombre de la red {n.band}", readonly=not ov.can_rename)
-            if not ov.can_rename:
+            fixed = not ov.can_rename or n.extra.get("no_rename")
+            ti = Factory.Field(text=n.ssid, hint_text=f"Nombre de la red {n.band}", readonly=bool(fixed))
+            if fixed:
                 ti.background_color = (0.93, 0.95, 0.92, 1)
             pw = Factory.Field(password=True, hint_text="Nueva contraseña (8 a 63 caracteres)")
             cf = Factory.Field(password=True, hint_text="Repite la nueva contraseña")
