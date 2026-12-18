@@ -20,6 +20,8 @@ from kivy.uix.label import Label
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import Screen, ScreenManager, SlideTransition
 from kivy.uix.textinput import TextInput
+from kivy.uix.widget import Widget
+from kivy.graphics import Color, Rectangle
 
 from onuchanger.android_wifi import on_android, save_and_connect
 from onuchanger import diagnose
@@ -1380,6 +1382,26 @@ def _esc(text: str) -> str:
     return text.replace("&", "&amp;").replace("[", "&bl;").replace("]", "&br;")
 
 
+def system_bar_heights() -> tuple[int, int]:
+    """(alto barra de estado, alto barra de navegación) en píxeles; (0, 0) fuera de Android
+    o en Android < 15, donde el sistema ya deja ese espacio."""
+    if not on_android():
+        return 0, 0
+    try:
+        from jnius import autoclass
+        if autoclass("android.os.Build$VERSION").SDK_INT < 35:
+            return 0, 0
+        res = autoclass("org.kivy.android.PythonActivity").mActivity.getResources()
+
+        def dimen(name):
+            i = res.getIdentifier(name, "dimen", "android")
+            return int(res.getDimensionPixelSize(i)) if i > 0 else 0
+
+        return dimen("status_bar_height"), dimen("navigation_bar_height")
+    except Exception:                                  # noqa: BLE001
+        return 0, 0
+
+
 class Home(BoxLayout):
     """Pantalla de inicio: elegir entre el Wi‑Fi de la ONU y el portal de clientes."""
 
@@ -1405,6 +1427,7 @@ class OnuApp(App):
             s.add_widget(widget)
             self.sm.add_widget(s)
         Window.bind(on_keyboard=self._on_key)
+        root = self._edge_to_edge(self.sm)
         # Servicio cortado en RedPanel => «Mi Wi‑Fi» deshabilitado (salvo modo técnico)
         self.onu.bind(unlocked=self._update_block)
         self.bind(servicio_cortado=self._update_block)
@@ -1418,7 +1441,26 @@ class OnuApp(App):
         threading.Thread(target=lambda: self._set_cortado(estado.consultar_estado() == "cortado"),
                          daemon=True).start()
         self._update_block()
-        return self.sm
+        return root
+
+    def _edge_to_edge(self, content):
+        """Android 15+ (API 35+) dibuja la app detrás de la barra de estado y de navegación:
+        se reserva ese espacio arriba y abajo para que nada quede tapado."""
+        top, bottom = system_bar_heights()
+        if not top and not bottom:
+            return content
+        box = BoxLayout(orientation="vertical")
+        for h, color in ((top, DARK), (None, None), (bottom, (1, 1, 1, 1))):
+            if h is None:
+                box.add_widget(content)
+                continue
+            bar = Widget(size_hint_y=None, height=h)
+            with bar.canvas.before:
+                Color(*color)
+                r = Rectangle(pos=bar.pos, size=bar.size)
+            bar.bind(pos=lambda w, v, r=r: setattr(r, "pos", v), size=lambda w, v, r=r: setattr(r, "size", v))
+            box.add_widget(bar)
+        return box
 
     @mainthread
     def _set_cortado(self, value):

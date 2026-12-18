@@ -76,16 +76,17 @@ KV = """
                 pos: self.pos
                 size: self.size
         Button:
-            text: "Inicio"
+            text: "Ventana\\nprincipal"
+            halign: "center"
             size_hint_x: None
-            width: dp(70) if app.access_ok else 0
+            width: dp(86) if app.access_ok else 0
             opacity: 1 if app.access_ok else 0
             disabled: not app.access_ok
             background_normal: ""
             background_color: 1, 1, 1, 0.16
             color: 1, 1, 1, 1
             bold: True
-            font_size: "14sp"
+            font_size: "12sp"
             on_release: app.go_home()
         BoxLayout:
             orientation: "vertical"
@@ -535,8 +536,7 @@ class PortalRoot(BoxLayout):
         if activo:
             st = card(L("[b]Servicio ACTIVO[/b]", "20sp", (1, 1, 1, 1)),
                       L("Tu internet funciona con normalidad.", "14sp", (1, 1, 1, 0.92)),
-                      L(f"Código: [b]{esc(c.get('codigo'))}[/b]    IP: {esc(c.get('ip') or '—')}", "13sp",
-                        (1, 1, 1, 0.9)), bg=GREEN)
+                      L(f"Código: [b]{esc(c.get('codigo'))}[/b]", "13sp", (1, 1, 1, 0.9)), bg=GREEN)
         else:
             motivo = f"Motivo: {esc(c.get('motivoCorte') or '—')}"
             if c.get("fechaCorte"):
@@ -564,6 +564,8 @@ class PortalRoot(BoxLayout):
             b.add_widget(card(L("[b]No tienes deuda[/b]", "22sp", (1, 1, 1, 1), halign="center"),
                               L("Estás al día en tus pagos. ¡Gracias!", "15sp", (1, 1, 1, 0.95), halign="center"),
                               bg=GREEN))
+        b.add_widget(btn("Ventana principal · cambiar mi Wi‑Fi", App.get_running_app().go_home,
+                         bg=SOFT, color=DARK, h=48))
         stats = consumo_stats(d.consumo)
         act = stats["actual"]
         if act:
@@ -572,11 +574,6 @@ class PortalRoot(BoxLayout):
                         L(f"Bajada {gb(act.get('descargaGB'))} · Subida {gb(act.get('subidaGB'))}", "12sp", MUTED))
             tappable(cons, lambda: self.set_tab("consumo"))
             b.add_widget(cons)
-        m = d.mensaje
-        if m and (m.get("titulo") or m.get("texto")):
-            b.add_widget(card(Factory.Section(text=esc(m.get("titulo") or "Mensaje de tu proveedor")),
-                              L(esc(m.get("texto") or ""), "14sp", TEXT),
-                              L(fecha(str(m.get("fecha") or "")[:10]), "12sp", MUTED)))
         plan = c.get("plan") or {}
         b.add_widget(card(Factory.Section(text="Mi plan"), kv_rows([
             ("Plan", esc(plan.get("nombre") or "—")), ("Velocidad", esc(plan.get("velocidad") or "—")),
