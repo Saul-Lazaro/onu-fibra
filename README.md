@@ -14,6 +14,24 @@ contraseña de la etiqueta**, pueda:
 
 Misma arquitectura que `wifi-changer` (Kivy + Buildozer + GitHub Actions).
 
+
+## Pantalla de inicio: dos apps en una
+
+Al abrir MaxsFibra aparece la pantalla de inicio con dos opciones:
+
+- **Mi Wi‑Fi**: lo de siempre (nombre y clave del Wi‑Fi de la ONU, equipos, bloqueo).
+- **Mi cuenta**: el portal de clientes RedPanel (antes la app aparte «Red Panel Clientes»):
+  estado del servicio (ACTIVO / CORTADO), facturas pendientes con *Cómo pagar* y envío del
+  comprobante por WhatsApp, recibos pagados (filtro por año, compartir) y consumo de los
+  últimos 12 meses (gráfico y tabla). Ingreso con **DNI/RUC** y **celular registrado**;
+  la sesión queda guardada en el celular.
+
+El portal usa la API de RedPanel por **HTTPS**: `https://redmax.maxsolution.pe/api/v1`
+(`/empresa`, `/auth/login`, `/auth/logout`, `/cliente`, `/facturas/pendientes`, `/recibos`,
+`/consumo?meses=12`). Código: `onuchanger/portal.py` (API y cálculos) y `portal_ui.py`
+(pantallas). El botón atrás de Android vuelve a la pestaña Inicio y luego a la pantalla de
+inicio.
+
 ## Compilar el APK (sin SDK en tu PC)
 
 1. Crea un repositorio en GitHub y sube **el contenido** de esta carpeta (incluida

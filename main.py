@@ -12,16 +12,18 @@ from kivy.core.window import Window
 from kivy.factory import Factory
 from kivy.lang import Builder
 from kivy.metrics import dp
-from kivy.properties import BooleanProperty, ListProperty, NumericProperty, StringProperty
+from kivy.properties import BooleanProperty, ListProperty, NumericProperty, ObjectProperty, StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.checkbox import CheckBox
 from kivy.uix.label import Label
 from kivy.uix.popup import Popup
+from kivy.uix.screenmanager import Screen, ScreenManager, SlideTransition
 from kivy.uix.textinput import TextInput
 
 from onuchanger.android_wifi import on_android, save_and_connect
 from onuchanger import diagnose
+import portal_ui
 from onuchanger.update import AndroidInstaller, DownloadError, check_update, download_apk
 from onuchanger.base import CaptchaRequired, OnuError, WrongPassword
 from kivy.uix.anchorlayout import AnchorLayout
@@ -174,6 +176,97 @@ KV = """
     color: 0.122, 0.176, 0.141, 1
     height: dp(46)
 
+<HomeOption@RoundButton>:
+    size_hint_y: None
+    height: dp(118)
+    halign: "center"
+    valign: "middle"
+    text_size: self.width - dp(24), None
+    markup: True
+    font_size: "15sp"
+    radius: dp(20)
+
+<Home>:
+    canvas.before:
+        Color:
+            rgba: BG
+        Rectangle:
+            pos: self.pos
+            size: self.size
+    ScrollView:
+        do_scroll_x: False
+        BoxLayout:
+            orientation: "vertical"
+            padding: dp(16), dp(18), dp(16), dp(24)
+            spacing: dp(14)
+            size_hint_y: None
+            height: self.minimum_height
+            Card:
+                padding: dp(12), dp(12), dp(12), dp(14)
+                spacing: dp(2)
+                Image:
+                    source: app.directory + "/logo.png"
+                    size_hint_y: None
+                    height: dp(130)
+                    fit_mode: "contain"
+                Label:
+                    text: "MaxsFibra"
+                    font_size: "26sp"
+                    bold: True
+                    color: DARK
+                    size_hint_y: None
+                    height: dp(36)
+                Label:
+                    text: "Versión " + app.version_text
+                    color: GREEN
+                    bold: True
+                    font_size: "13sp"
+                    size_hint_y: None
+                    height: dp(18)
+            # aviso de actualización (lo consulta la parte del Wi‑Fi al abrir la app)
+            Card:
+                opacity: 1 if (app.onu and app.onu.update_version) else 0
+                disabled: not (app.onu and app.onu.update_version)
+                height: self.minimum_height if (app.onu and app.onu.update_version) else 0
+                padding: (dp(16), dp(12)) if (app.onu and app.onu.update_version) else (0, 0)
+                Label:
+                    text: "Nueva versión " + (app.onu.update_version if app.onu else "") + " disponible"
+                    color: DARK
+                    bold: True
+                    font_size: "16sp"
+                    text_size: self.width, None
+                    halign: "center"
+                    size_hint_y: None
+                    height: self.texture_size[1] + dp(4)
+                BigButton:
+                    text: (app.onu.update_status if app.onu else "") or "Actualizar"
+                    disabled: app.onu.updating if app.onu else True
+                    on_release: app.onu.do_update()
+            Label:
+                text: "¿Qué quieres hacer?"
+                color: TEXT
+                bold: True
+                font_size: "18sp"
+                size_hint_y: None
+                height: dp(30)
+            HomeOption:
+                text: "[size=20sp][b]Mi Wi‑Fi[/b][/size]\\nCambia el nombre y la contraseña de tu Wi‑Fi, mira y bloquea los equipos conectados"
+                bg: 0.180, 0.620, 0.310, 1
+                on_release: app.open_onu()
+            HomeOption:
+                text: "[size=20sp][b]Mi cuenta[/b][/size]\\nEstado del servicio, deudas, recibos pagados y consumo de internet"
+                bg: 0.106, 0.420, 0.208, 1
+                on_release: app.open_portal()
+            SoftButton:
+                text: "Salir de la aplicación"
+                on_release: app.stop()
+            Label:
+                text: "Group S & M · Max's Solution E.I.R.L."
+                color: MUTED
+                font_size: "12sp"
+                size_hint_y: None
+                height: dp(24)
+
 <Root>:
     canvas.before:
         Color:
@@ -189,6 +282,12 @@ KV = """
             spacing: dp(12)
             size_hint_y: None
             height: self.minimum_height
+
+            SoftButton:
+                text: "Volver al inicio"
+                height: dp(42)
+                font_size: "14sp"
+                on_release: app.go_home()
 
             # ---------- encabezado con el logo ----------
             Card:
@@ -1277,14 +1376,60 @@ def _esc(text: str) -> str:
     return text.replace("&", "&amp;").replace("[", "&bl;").replace("]", "&br;")
 
 
+class Home(BoxLayout):
+    """Pantalla de inicio: elegir entre el Wi‑Fi de la ONU y el portal de clientes."""
+
+
 class OnuApp(App):
     title = "MaxsFibra"
     version_text = VERSION
     icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.png")
+    onu = ObjectProperty(None, allownone=True)      # parte del Wi‑Fi (Root)
+    portal = ObjectProperty(None, allownone=True)   # portal de clientes (se crea al abrirlo)
 
     def build(self):
         Builder.load_string(KV)
-        return Root()
+        portal_ui.load_kv()
+        self.sm = ScreenManager(transition=SlideTransition(duration=0.18))
+        self.onu = Root()                            # busca actualizaciones al abrir la app
+        for name, widget in (("home", Home()), ("onu", self.onu)):
+            s = Screen(name=name)
+            s.add_widget(widget)
+            self.sm.add_widget(s)
+        Window.bind(on_keyboard=self._on_key)
+        return self.sm
+
+    def open_url(self, url):
+        open_in_browser(url)
+
+    def go_home(self):
+        self.sm.transition.direction = "right"
+        self.sm.current = "home"
+
+    def open_onu(self):
+        self.sm.transition.direction = "left"
+        self.sm.current = "onu"
+
+    def open_portal(self):
+        if self.portal is None:
+            self.portal = portal_ui.PortalRoot()
+            s = Screen(name="portal")
+            s.add_widget(self.portal)
+            self.sm.add_widget(s)
+        else:
+            self.portal.on_enter()
+        self.sm.transition.direction = "left"
+        self.sm.current = "portal"
+
+    def _on_key(self, _window, key, *_):
+        if key != 27:                                # 27 = botón atrás de Android / Esc
+            return False
+        if self.sm.current == "portal" and self.portal is not None and self.portal.back():
+            return True
+        if self.sm.current != "home":
+            self.go_home()
+            return True
+        return False                                 # en el inicio: Android cierra la app
 
 
 if __name__ == "__main__":
