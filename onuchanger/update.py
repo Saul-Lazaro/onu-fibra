@@ -48,7 +48,27 @@ def parse_version(text: str) -> tuple[int, ...]:
 
 def is_newer(remote: str, current: str) -> bool:
     r, c = parse_version(remote), parse_version(current)
-    return bool(r) and bool(c) and r > c
+    if not r or not c:
+        return False
+    # «3.34» escrito en el panel en lugar de «0.3.34»: es la misma versión sin el 0 inicial
+    if c[0] == 0 and r[0] != 0 and len(r) == len(c) - 1:
+        r = (0,) + r
+    return r > c
+
+
+def installed_apk_sha256() -> str:
+    """Huella del APK instalado (Android); '' si no se puede leer."""
+    import hashlib
+    try:
+        from jnius import autoclass
+        path = autoclass("org.kivy.android.PythonActivity").mActivity.getApplicationInfo().sourceDir
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(block)
+        return h.hexdigest()
+    except Exception:                                  # noqa: BLE001
+        return ""
 
 
 def _pick(d: dict, *keys, default=None):
@@ -102,8 +122,11 @@ def parse_response(data: dict, current: str) -> UpdateInfo | None:
                       url=url, size=size, sha256=sha)
 
 
-def check_update(current: str, timeout: float = 8.0, session=None) -> UpdateInfo | None:
-    """Pregunta al panel si hay una versión más nueva que `current`. Sin internet -> None."""
+def check_update(current: str, timeout: float = 8.0, session=None, installed_sha=None) -> UpdateInfo | None:
+    """Pregunta al panel si hay una versión más nueva que `current`. Sin internet -> None.
+
+    `installed_sha`: función que da la huella del APK instalado. Si coincide con la del
+    panel, ya está instalada (aunque el número de versión del panel esté mal escrito)."""
     if not parse_version(current):      # versión "dev" (pruebas en PC): no buscar
         return None
     s = session or requests
@@ -112,9 +135,14 @@ def check_update(current: str, timeout: float = 8.0, session=None) -> UpdateInfo
                   headers={"Accept": "application/json"})
         if r.status_code != 200:
             return None
-        return parse_response(r.json(), current)
+        info = parse_response(r.json(), current)
     except (requests.RequestException, ValueError):
         return None
+    if info is not None and info.sha256 and installed_sha is not None:
+        mine = installed_sha() if callable(installed_sha) else installed_sha
+        if mine and mine.lower() == info.sha256:
+            return None                              # es exactamente el APK que ya está instalado
+    return info
 
 
 # --- Descarga (Python puro: funciona igual en el celular y en las pruebas) ---------------

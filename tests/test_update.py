@@ -186,3 +186,23 @@ def test_installer_writes_session_and_opens_confirmation(tmp_path):
     assert any(m == "getActivity" and a[3] == 2 | 4 for n, m, a in calls)
     bound[0](Obj("intent"))                       # Android pide confirmación al usuario
     assert ("activity", "startActivity", ) in [(n, m) for n, m, a in calls if m == "startActivity"]
+
+
+
+def test_version_typed_without_leading_zero_and_same_apk():
+    assert not is_newer("3.34", "0.3.34") and is_newer("3.35", "0.3.34") and not is_newer("3.33", "0.3.34")
+    assert is_newer("0.4.0", "0.3.34") and not is_newer("0.3.34", "0.3.34")
+
+    class S:
+        def get(self, url, **kw):
+            class R:
+                status_code = 200
+
+                def json(self):
+                    return {"disponible": True, "version": "0.3.40", "sha256": "ab" * 32}
+            return R()
+
+    # Mismo APK que el instalado: no ofrece actualizar aunque el número diga que es más nueva
+    assert check_update("0.3.34", session=S(), installed_sha=lambda: "AB" * 32) is None
+    assert check_update("0.3.34", session=S(), installed_sha=lambda: "cd" * 32).version == "0.3.40"
+    assert check_update("0.3.34", session=S(), installed_sha=lambda: "").version == "0.3.40"

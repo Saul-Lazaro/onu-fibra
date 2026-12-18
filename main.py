@@ -27,7 +27,7 @@ from onuchanger.android_wifi import on_android, save_and_connect
 from onuchanger import diagnose
 from onuchanger.portal import Portal
 import portal_ui
-from onuchanger.update import AndroidInstaller, DownloadError, check_update, download_apk
+from onuchanger.update import AndroidInstaller, DownloadError, check_update, download_apk, installed_apk_sha256
 from onuchanger.base import CaptchaRequired, OnuError, WrongPassword
 from kivy.uix.anchorlayout import AnchorLayout
 from kivy.uix.image import Image as KivyImage
@@ -1074,7 +1074,9 @@ class Root(BoxLayout):
     # --- actualizaciones (panel «APP Max Fibra») -----------------------------
     def check_updates(self):
         current = App.get_running_app().version_text
-        threading.Thread(target=lambda: self._got_update(check_update(current)), daemon=True).start()
+        sha = installed_apk_sha256 if on_android() else None
+        threading.Thread(target=lambda: self._got_update(check_update(current, installed_sha=sha)),
+                         daemon=True).start()
 
     @mainthread
     def _got_update(self, info):

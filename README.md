@@ -181,7 +181,9 @@ informa el panel. Luego instala con el instalador de Android (PackageInstaller):
 ventana «¿Actualizar esta app?». La primera vez Android pide permitir *Instalar apps
 desconocidas* para MaxsFibra. Si algo falla, la app ofrece **Descargar con el navegador**.
 Como todas las versiones usan la misma llave, se instala encima.
-Código: `onuchanger/update.py`.
+Si la huella SHA‑256 que publica el panel es igual a la del APK instalado, la app sabe que
+ya está al día aunque el número de versión del panel esté mal escrito; además «3.34» se
+entiende como «0.3.34». Código: `onuchanger/update.py`.
 
 ## Verificación del proveedor (igual que mi-router)
 
