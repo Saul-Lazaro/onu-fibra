@@ -32,7 +32,8 @@ Al abrir MaxsFibra aparece la pantalla de inicio con dos opciones:
 **Ingreso obligatorio.** Al abrir la app sin sesión, la primera pantalla pide **DNI y
 celular** (bienvenida de MaxsFibra); hasta ingresar no se puede usar Mi Wi‑Fi ni Mi cuenta,
 y el botón atrás cierra la app. Así el celular queda vinculado al cliente de RedPanel. La
-sesión se guarda; *Salir* (cerrar sesión) vuelve al ingreso. Los técnicos entran con
+sesión se guarda y **no hay botón para cerrarla**: se ingresa una sola vez (solo se vuelve a
+pedir si el servidor da la sesión por vencida). Los técnicos entran con
 **«Soy técnico»** (la misma clave de desbloqueo de siempre).
 
 **Servicio cortado ⇒ «Mi Wi‑Fi» deshabilitado.** Si RedPanel informa el servicio como

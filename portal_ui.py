@@ -117,17 +117,6 @@ KV = """
             color: 1, 1, 1, 1
             font_size: "13sp"
             on_release: root.refresh(True)
-        Button:
-            text: "Salir"
-            size_hint_x: None
-            width: dp(58) if root.logged else 0
-            opacity: 1 if root.logged else 0
-            disabled: not root.logged
-            background_normal: ""
-            background_color: 1, 1, 1, 0.16
-            color: 1, 1, 1, 1
-            font_size: "13sp"
-            on_release: root.ask_logout()
 
     ScrollView:
         id: scroll
