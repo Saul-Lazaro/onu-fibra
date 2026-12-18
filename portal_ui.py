@@ -214,6 +214,23 @@ def kv_rows(pairs):
     return box
 
 
+def tappable(widget, cb):
+    """Toque real sobre la tarjeta: empieza y termina encima, sin deslizar."""
+    def down(w, t):
+        if w.collide_point(*t.pos):
+            t.ud[id(w)] = t.pos
+
+    def up(w, t):
+        start = t.ud.get(id(w))
+        if start and w.collide_point(*t.pos) and abs(t.pos[0] - start[0]) < dp(10) \
+                and abs(t.pos[1] - start[1]) < dp(10):
+            cb()
+            return True
+
+    widget.bind(on_touch_down=down, on_touch_up=up)
+    return widget
+
+
 def btn(text, cb, bg=GREEN, color=(1, 1, 1, 1), h=48):
     b = Factory.RoundButton(text=text, size_hint_y=None, height=dp(h), font_size="15sp")
     b.bg, b.color = bg, color
@@ -251,9 +268,15 @@ class ListRow(BoxLayout):
         self._bg.pos, self._bg.size = self.pos, self.size
         self._ln.rounded_rectangle = (self.x, self.y, self.width, self.height, dp(14))
 
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            touch.ud[id(self)] = touch.pos
+        return super().on_touch_down(touch)
+
     def on_touch_up(self, touch):
-        if self.on_tap and self.collide_point(*touch.pos) and not touch.is_mouse_scrolling \
-                and abs(touch.dy) < dp(6) and touch.grab_current is None:
+        start = touch.ud.get(id(self))
+        if self.on_tap and start and self.collide_point(*touch.pos) and not touch.is_mouse_scrolling \
+                and abs(touch.pos[0] - start[0]) < dp(10) and abs(touch.pos[1] - start[1]) < dp(10):
             self.on_tap()
             return True
         return super().on_touch_up(touch)
@@ -508,7 +531,7 @@ class PortalRoot(BoxLayout):
     def _tab_inicio(self, b):
         d, c = self.d, self.d.cliente
         activo = not es_cortado(c.get("estado"))
-        deuda = total_deuda(d.pendientes)
+        deuda = self._deuda()
         if activo:
             st = card(L("[b]Servicio ACTIVO[/b]", "20sp", (1, 1, 1, 1)),
                       L("Tu internet funciona con normalidad.", "14sp", (1, 1, 1, 0.92)),
@@ -528,7 +551,8 @@ class PortalRoot(BoxLayout):
         # ---- deuda: lo primero que ve el cliente ----
         vencidas = sum(1 for f in d.pendientes if f.get("estado") == "vencida")
         if deuda > 0:
-            sub = f"{len(d.pendientes)} factura(s) pendiente(s)" + (f" · {vencidas} vencida(s)" if vencidas else "")
+            sub = (f"{len(d.pendientes)} recibo(s) pendiente(s)" + (f" · {vencidas} vencido(s)" if vencidas else "")
+                   if d.pendientes else "Revisa el detalle en Pendientes")
             b.add_widget(card(L("Tu deuda pendiente", "15sp", (1, 1, 1, 0.92)),
                               L(f"[b]{money(deuda)}[/b]", "30sp", (1, 1, 1, 1)),
                               L(esc(sub), "13sp", (1, 1, 1, 0.9)),
@@ -546,9 +570,13 @@ class PortalRoot(BoxLayout):
             tot = float(act.get("descargaGB") or 0) + float(act.get("subidaGB") or 0)
             cons = card(L("Consumo este mes", "13sp", MUTED), L(f"[b]{gb(tot)}[/b]", "19sp", DARK),
                         L(f"Bajada {gb(act.get('descargaGB'))} · Subida {gb(act.get('subidaGB'))}", "12sp", MUTED))
-            cons.bind(on_touch_up=lambda w, t: self.set_tab("consumo")
-                      if w.collide_point(*t.pos) and abs(t.dy) < dp(6) else None)
+            tappable(cons, lambda: self.set_tab("consumo"))
             b.add_widget(cons)
+        m = d.mensaje
+        if m and (m.get("titulo") or m.get("texto")):
+            b.add_widget(card(Factory.Section(text=esc(m.get("titulo") or "Mensaje de tu proveedor")),
+                              L(esc(m.get("texto") or ""), "14sp", TEXT),
+                              L(fecha(str(m.get("fecha") or "")[:10]), "12sp", MUTED)))
         plan = c.get("plan") or {}
         b.add_widget(card(Factory.Section(text="Mi plan"), kv_rows([
             ("Plan", esc(plan.get("nombre") or "—")), ("Velocidad", esc(plan.get("velocidad") or "—")),
@@ -565,16 +593,20 @@ class PortalRoot(BoxLayout):
             last.add_widget(L("Aún no hay pagos registrados.", "14sp", MUTED))
         b.add_widget(last)
 
+    def _deuda(self) -> float:
+        """La deuda que informa RedPanel; si no la informa, la suma de los pendientes."""
+        return round(self.d.deuda, 2) if self.d.deuda is not None else total_deuda(self.d.pendientes)
+
     def _mini(self, label, value, sub, color, cb):
         c = card(L(label, "13sp", MUTED), L(f"[b]{esc(value)}[/b]", "19sp", color), L(esc(sub), "11sp", MUTED))
         c.size_hint_y = 1
-        c.bind(on_touch_up=lambda w, t: cb() if w.collide_point(*t.pos) and abs(t.dy) < dp(6) else None)
+        tappable(c, cb)
         return c
 
     # --- pestaña Pendientes ---------------------------------------------------------
     def _tab_facturas(self, b):
         d = self.d
-        deuda = total_deuda(d.pendientes)
+        deuda = self._deuda()
         if deuda > 0:
             b.add_widget(card(L("Total a pagar", "14sp", (1, 1, 1, 0.9)), L(f"[b]{money(deuda)}[/b]", "26sp",
                                                                               (1, 1, 1, 1)),

@@ -50,6 +50,106 @@ class Datos:
     pendientes: list[dict]
     recibos: list[dict]
     consumo: list[dict]
+    deuda: float | None = None          # la que informa RedPanel (si no, suma de pendientes)
+    mensaje: dict | None = None         # último mensaje del proveedor {titulo, texto, fecha}
+
+
+MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre",
+         "Noviembre", "Diciembre"]
+
+
+def nombre_periodo(p) -> str:
+    """'2026-11' -> 'Noviembre 2026' (si ya viene como texto, se deja igual)."""
+    s = str(p or "")
+    if len(s) >= 7 and s[4] == "-" and s[:4].isdigit() and s[5:7].isdigit() and 1 <= int(s[5:7]) <= 12:
+        return f"{MESES[int(s[5:7]) - 1]} {s[:4]}"
+    return s
+
+
+def _num(v, default=0.0):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _pick(d: dict, *keys, default=None):
+    for k in keys:
+        if isinstance(d, dict) and d.get(k) not in (None, ""):
+            return d[k]
+    return default
+
+
+# --- API nueva de RedPanel (dic. 2026) -> formato que usan las pantallas -----------
+def normalizar_cliente(c: dict) -> dict:
+    c = c.get("cliente", c) if isinstance(c, dict) else {}
+    plan = dict(c.get("plan") or {})
+    if "velocidad" not in plan and (plan.get("bajada") or plan.get("subida")):
+        b, sb = plan.get("bajada"), plan.get("subida")
+        plan["velocidad"] = f"{b:g} Mbps" if b == sb or not sb else f"{b:g} / {sb:g} Mbps"
+    out = dict(c)
+    out.update({
+        "plan": plan,
+        "motivoCorte": _pick(c, "motivoCorte", "motivo_corte"),
+        "fechaCorte": _pick(c, "fechaCorte", "fecha_corte"),
+        "diaVencimiento": _pick(c, "diaVencimiento", "dia_pago"),
+    })
+    return out
+
+
+def normalizar_recibo(r: dict) -> dict:
+    out = dict(r)
+    out.update({
+        "id": _pick(r, "id", "numero", default=""),
+        "periodo": nombre_periodo(_pick(r, "periodo", default="")),
+        "fechaPago": _pick(r, "fechaPago", "fecha_pago"),
+        "emision": _pick(r, "emision", "fecha_emision"),
+        "vencimiento": _pick(r, "vencimiento", "vence"),
+        "corte": _pick(r, "corte", "fecha_corte"),
+        "metodo": _pick(r, "metodo_pago", "metodo", default=""),
+        "monto": _num(_pick(r, "pagado", "monto")) if _pick(r, "fechaPago", "fecha_pago") else _num(r.get("monto")),
+    })
+    return out
+
+
+def es_pagado(r: dict) -> bool:
+    est = str(r.get("estado") or "").lower()
+    if est:
+        return est.startswith("pagad")
+    return bool(_pick(r, "fechaPago", "fecha_pago"))
+
+
+def a_pendiente(r: dict, hoy: date | None = None) -> dict:
+    """Recibo no pagado (o mes pendiente) -> factura pendiente para la pestaña Pendientes."""
+    if not isinstance(r, dict):                   # meses_pendientes puede venir como '2026-11'
+        r = {"periodo": r}
+    f = normalizar_recibo(r)
+    saldo = _pick(r, "saldo_pendiente", "saldo", "deuda")
+    f["monto"] = _num(saldo) if saldo is not None else _num(r.get("monto"))
+    f["concepto"] = r.get("concepto") or "Servicio de internet"
+    venc = f.get("vencimiento")
+    est = str(r.get("estado") or "").lower()
+    vencida = est.startswith("vencid") or (dias_hasta(venc, hoy) is not None and dias_hasta(venc, hoy) < 0)
+    f["estado"] = "vencida" if vencida else "pendiente"
+    return f
+
+
+def normalizar_consumo(k, hoy: date | None = None) -> list[dict]:
+    meses = k.get("meses", []) if isinstance(k, dict) else (k or [])
+    actual = (hoy or date.today()).strftime("%Y-%m")
+    out = []
+    for m in meses:
+        if not isinstance(m, dict):
+            continue
+        if "descargaGB" in m:                     # formato antiguo
+            out.append(m)
+            continue
+        mes = str(m.get("mes", ""))[:7]
+        out.append({"mes": mes, "etiqueta": nombre_periodo(mes)[:3],
+                    "descargaGB": round(_num(m.get("bajada_bytes")) / 1e9, 1),
+                    "subidaGB": round(_num(m.get("subida_bytes")) / 1e9, 1),
+                    "parcial": mes == actual})
+    return sorted(out, key=lambda d: d.get("mes", ""))
 
 
 def _texto_forma(f) -> str:
@@ -139,7 +239,7 @@ class Portal:
         estado = {k: self._saved[k] for k in ("estado", "deuda") if k in self._saved}
         self._saved = {"token": r["token"], "usuario": usuario, **estado}
         self._save()
-        cliente = r.get("cliente") or {}
+        cliente = normalizar_cliente(r.get("cliente") or {})
         if cliente.get("estado"):
             self._guardar_estado(cliente.get("estado"), cliente.get("deuda"))
         return cliente
@@ -182,7 +282,7 @@ class Portal:
         if not self.hay_sesion():
             return self.estado_guardado()
         try:
-            c = self._http("GET", "/cliente")
+            c = normalizar_cliente(self._http("GET", "/cliente"))
         except SessionExpired:
             return self.estado_guardado()
         except PortalError:
@@ -192,18 +292,30 @@ class Portal:
         return self.estado_guardado()
 
     def cargar(self) -> Datos:
-        c = self._http("GET", "/cliente")
-        if isinstance(c, dict) and c.get("estado"):
+        c = normalizar_cliente(self._http("GET", "/cliente"))
+        if c.get("estado"):
             self._guardar_estado(c.get("estado"), c.get("deuda"))
-        p = self._http("GET", "/facturas/pendientes")
-        r = self._http("GET", "/recibos")
+        rec = self._http("GET", "/recibos")
+        rec = rec.get("recibos", []) if isinstance(rec, dict) else (rec or [])
+        pagados = [normalizar_recibo(r) for r in rec if isinstance(r, dict) and es_pagado(r)]
+        pagados.sort(key=lambda r: str(r.get("fechaPago") or ""), reverse=True)
+        pendientes = [a_pendiente(r) for r in rec if isinstance(r, dict) and not es_pagado(r)
+                      and not str(r.get("estado") or "").lower().startswith("anulad")]
+        vistos = {f.get("periodo") for f in pendientes}
+        for m in c.get("meses_pendientes") or []:
+            f = a_pendiente(m)
+            if f.get("periodo") not in vistos:
+                pendientes.append(f)
         try:
-            k = self._http("GET", "/consumo?meses=12")
+            k = normalizar_consumo(self._http("GET", "/consumo?meses=12"))
         except SessionExpired:
             raise
         except PortalError:
             k = []                                    # el consumo es opcional
-        return Datos(c if isinstance(c, dict) else {}, p or [], r or [], k or [])
+        deuda = c.get("deuda")
+        msg = c.get("ultimo_mensaje") if isinstance(c.get("ultimo_mensaje"), dict) else None
+        return Datos(c, pendientes, pagados, k, _num(deuda) if deuda is not None else None, msg)
+
 
 
 def es_cortado(estado) -> bool:

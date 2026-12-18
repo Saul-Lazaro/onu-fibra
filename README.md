@@ -42,11 +42,20 @@ cortado suele no tener internet), no se borra al cerrar sesión y se actualiza a
 o el portal; al pagar y quedar activo se habilita sola. El modo técnico no se bloquea.
 Como el ingreso es obligatorio (abajo), aplica a todos los clientes.
 
-El portal usa la API de RedPanel por **HTTPS**: `https://redmax.maxsolution.pe/api/v1`
-(`/empresa`, `/auth/login`, `/auth/logout`, `/cliente`, `/facturas/pendientes`, `/recibos`,
-`/consumo?meses=12`). Código: `onuchanger/portal.py` (API y cálculos) y `portal_ui.py`
-(pantallas). El botón atrás de Android vuelve a la pestaña Inicio y luego a la pantalla de
-inicio.
+El portal usa la API de RedPanel por **HTTPS**: `https://redmax.maxsolution.pe/api/v1`.
+Formato actual (revisado contra el servidor en dic. 2026):
+
+| Ruta | Respuesta |
+|---|---|
+| `POST /auth/login` `{usuario, clave}` | `{token, cliente}` · 401 «DNI o celular incorrectos» |
+| `GET /cliente` | `{cliente: {codigo, nombre, estado, deuda, dia_pago, fecha_corte, motivo_corte, meses_pendientes[], plan{nombre, bajada, subida, precio}, ultimo_mensaje, …}}` |
+| `GET /recibos` | `{recibos: [{numero, periodo "AAAA-MM", estado "pagado"/…, fecha_emision, vence, fecha_corte, fecha_pago, monto, pagado, saldo_pendiente, metodo_pago, …}]}` |
+| `GET /consumo?meses=12` | `{meses: [{mes, bajada_bytes, subida_bytes}]}` |
+
+**No usar `/facturas/pendientes`:** es la ruta antigua y no reconoce la sesión nueva (responde
+«Su sesión expiró»). Los pendientes salen de los recibos no pagados y de `meses_pendientes`;
+la deuda total es `cliente.deuda`. La app también entiende el formato antiguo.
+Código: `onuchanger/portal.py` (API y normalización) y `portal_ui.py` (pantallas).
 
 ## Compilar el APK (sin SDK en tu PC)
 
