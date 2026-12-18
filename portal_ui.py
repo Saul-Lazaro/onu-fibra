@@ -22,7 +22,7 @@ from kivy.uix.popup import Popup
 from kivy.uix.widget import Widget
 
 from onuchanger import diagnose
-from onuchanger.portal import (Empresa, Portal, PortalError, SessionExpired, consumo_stats, estado_factura, fecha,
+from onuchanger.portal import (Empresa, es_cortado, Portal, PortalError, SessionExpired, consumo_stats, estado_factura, fecha,
                                gb, mensaje_pago, money, texto_recibo, total_deuda, wa_link)
 
 DARK = (0.106, 0.420, 0.208, 1)
@@ -460,6 +460,7 @@ class PortalRoot(BoxLayout):
 
     def _show_data(self, d):
         self.d = d
+        App.get_running_app().servicio_cortado = es_cortado(d.cliente.get("estado"))
         c = d.cliente
         nombre = str(c.get("nombre") or "").split(" ")[0]
         self.hello = f"Hola, {nombre}" if nombre else "Hola"
@@ -481,7 +482,7 @@ class PortalRoot(BoxLayout):
     # --- pestaña Inicio -------------------------------------------------------------
     def _tab_inicio(self, b):
         d, c = self.d, self.d.cliente
-        activo = str(c.get("estado", "")).lower() == "activo"
+        activo = not es_cortado(c.get("estado"))
         deuda = total_deuda(d.pendientes)
         if activo:
             st = card(L("[b]Servicio ACTIVO[/b]", "20sp", (1, 1, 1, 1)),

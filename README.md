@@ -29,6 +29,13 @@ Al abrir MaxsFibra aparece la pantalla de inicio con dos opciones:
   últimos 12 meses (gráfico y tabla). Ingreso con **DNI/RUC** y **celular registrado**;
   la sesión queda guardada en el celular.
 
+**Servicio cortado ⇒ «Mi Wi‑Fi» deshabilitado.** Si RedPanel informa el servicio como
+cortado (suspendido), la opción *Mi Wi‑Fi* aparece en gris («bloqueado») y al tocarla explica
+que debe pagar, con *Ver mi deuda*. El último estado se guarda en el celular (un cliente
+cortado suele no tener internet), no se borra al cerrar sesión y se actualiza al abrir la app
+o el portal; al pagar y quedar activo se habilita sola. El modo técnico no se bloquea.
+Solo aplica a clientes que ingresaron alguna vez a *Mi cuenta* en ese celular.
+
 El portal usa la API de RedPanel por **HTTPS**: `https://redmax.maxsolution.pe/api/v1`
 (`/empresa`, `/auth/login`, `/auth/logout`, `/cliente`, `/facturas/pendientes`, `/recibos`,
 `/consumo?meses=12`). Código: `onuchanger/portal.py` (API y cálculos) y `portal_ui.py`

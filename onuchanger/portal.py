@@ -136,9 +136,13 @@ class Portal:
         r = self._http("POST", "/auth/login", {"usuario": usuario, "clave": clave}, auth=False)
         if not isinstance(r, dict) or not r.get("token"):
             raise PortalError("El servidor no devolvió una sesión válida.")
-        self._saved = {"token": r["token"], "usuario": usuario}
+        estado = {k: self._saved[k] for k in ("estado", "deuda") if k in self._saved}
+        self._saved = {"token": r["token"], "usuario": usuario, **estado}
         self._save()
-        return r.get("cliente") or {}
+        cliente = r.get("cliente") or {}
+        if cliente.get("estado"):
+            self._guardar_estado(cliente.get("estado"), cliente.get("deuda"))
+        return cliente
 
     def logout(self) -> None:
         if self.token:
@@ -160,8 +164,37 @@ class Portal:
                 e.formas_pago = formas
         return e
 
+    # --- estado del servicio guardado en el celular ---------------------------
+    # Un cliente CORTADO suele no tener internet: se recuerda el último estado conocido
+    # para poder bloquear «Mi Wi‑Fi» aunque no se pueda consultar en ese momento.
+    def _guardar_estado(self, estado, deuda=None) -> None:
+        self._saved["estado"] = "cortado" if es_cortado(estado) else "activo"
+        if deuda is not None:
+            self._saved["deuda"] = deuda
+        self._save()
+
+    def estado_guardado(self) -> str:
+        """'cortado', 'activo' o '' si nunca se consultó."""
+        return self._saved.get("estado", "")
+
+    def consultar_estado(self) -> str:
+        """Consulta el estado actual; sin conexión devuelve el último guardado."""
+        if not self.hay_sesion():
+            return self.estado_guardado()
+        try:
+            c = self._http("GET", "/cliente")
+        except SessionExpired:
+            return self.estado_guardado()
+        except PortalError:
+            return self.estado_guardado()
+        if isinstance(c, dict) and c.get("estado"):
+            self._guardar_estado(c.get("estado"), c.get("deuda"))
+        return self.estado_guardado()
+
     def cargar(self) -> Datos:
         c = self._http("GET", "/cliente")
+        if isinstance(c, dict) and c.get("estado"):
+            self._guardar_estado(c.get("estado"), c.get("deuda"))
         p = self._http("GET", "/facturas/pendientes")
         r = self._http("GET", "/recibos")
         try:
@@ -171,6 +204,11 @@ class Portal:
         except PortalError:
             k = []                                    # el consumo es opcional
         return Datos(c if isinstance(c, dict) else {}, p or [], r or [], k or [])
+
+
+def es_cortado(estado) -> bool:
+    """RedPanel: activo -> ACTIVO; suspendido / cortado -> CORTADO."""
+    return str(estado or "").strip().lower() in ("cortado", "suspendido", "suspended", "cut", "inactivo")
 
 
 # --- formatos (iguales a la app original) --------------------------------------

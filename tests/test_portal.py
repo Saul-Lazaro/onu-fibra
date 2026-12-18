@@ -128,3 +128,25 @@ def test_formats_and_helpers():
     msg = mensaje_pago(st["cliente"], st["pendientes"], 219.8)
     assert "S/ 219.80" in msg and "Noviembre 2026, Diciembre 2026" in msg
     assert wa_link("51982877033", "Hola, soy") == "https://wa.me/51982877033?text=Hola%2C%20soy"
+
+
+def test_service_status_is_remembered_offline(api, tmp_path):
+    from onuchanger.portal import es_cortado
+    assert es_cortado("suspendido") and es_cortado("CORTADO") and not es_cortado("activo") and not es_cortado(None)
+    base = "http://" + api.host + "/api/v1"
+    p = Portal(str(tmp_path), base=base)
+    assert p.consultar_estado() == ""                         # sin sesión ni estado previo
+    p.login("41234567", "987654321")
+    api.state["cliente"]["estado"] = "suspendido"
+    assert p.consultar_estado() == "cortado"
+    # Sin internet (cliente cortado): se usa el último estado guardado
+    off = Portal(str(tmp_path), base="http://127.0.0.1:9/api/v1", timeout=1)
+    assert off.estado_guardado() == "cortado" and off.consultar_estado() == "cortado"
+    # Cerrar sesión no borra el estado (no sirve para saltarse el bloqueo)
+    p.logout()
+    assert Portal(str(tmp_path), base=base).estado_guardado() == "cortado"
+    # Al pagar y volver a ingresar, se habilita
+    api.state["cliente"]["estado"] = "activo"
+    p.login("41234567", "987654321")
+    p.cargar()
+    assert Portal(str(tmp_path), base=base).estado_guardado() == "activo"

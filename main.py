@@ -23,6 +23,7 @@ from kivy.uix.textinput import TextInput
 
 from onuchanger.android_wifi import on_android, save_and_connect
 from onuchanger import diagnose
+from onuchanger.portal import Portal
 import portal_ui
 from onuchanger.update import AndroidInstaller, DownloadError, check_update, download_apk
 from onuchanger.base import CaptchaRequired, OnuError, WrongPassword
@@ -250,8 +251,8 @@ KV = """
                 size_hint_y: None
                 height: dp(30)
             HomeOption:
-                text: "[size=20sp][b]Mi Wi‑Fi[/b][/size]\\nCambia el nombre y la contraseña de tu Wi‑Fi, mira y bloquea los equipos conectados"
-                bg: 0.180, 0.620, 0.310, 1
+                text: ("[size=20sp][b]Mi Wi‑Fi (bloqueado)[/b][/size]\\nTu servicio está cortado. Paga tu deuda para volver a cambiar tu Wi‑Fi" if app.wifi_blocked else "[size=20sp][b]Mi Wi‑Fi[/b][/size]\\nCambia el nombre y la contraseña de tu Wi‑Fi, mira y bloquea los equipos conectados")
+                bg: (0.62, 0.66, 0.63, 1) if app.wifi_blocked else (0.180, 0.620, 0.310, 1)
                 on_release: app.open_onu()
             HomeOption:
                 text: "[size=20sp][b]Mi cuenta[/b][/size]\\nEstado del servicio, deudas, recibos pagados y consumo de internet"
@@ -1249,6 +1250,9 @@ class Root(BoxLayout):
             pw.password = cf.password = not show
 
     def do_change(self):
+        if App.get_running_app().wifi_blocked:
+            App.get_running_app().blocked_popup()
+            return
         items = [(n, ti.text.strip(), pw.text, cf.text) for ti, pw, cf, n in self.net_rows]
         if not items:
             return
@@ -1386,6 +1390,8 @@ class OnuApp(App):
     icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.png")
     onu = ObjectProperty(None, allownone=True)      # parte del Wi‑Fi (Root)
     portal = ObjectProperty(None, allownone=True)   # portal de clientes (se crea al abrirlo)
+    servicio_cortado = BooleanProperty(False)       # según RedPanel (último estado conocido)
+    wifi_blocked = BooleanProperty(False)           # cortado y sin modo técnico
 
     def build(self):
         Builder.load_string(KV)
@@ -1397,7 +1403,39 @@ class OnuApp(App):
             s.add_widget(widget)
             self.sm.add_widget(s)
         Window.bind(on_keyboard=self._on_key)
+        # Servicio cortado en RedPanel => «Mi Wi‑Fi» deshabilitado (salvo modo técnico)
+        self.onu.bind(unlocked=self._update_block)
+        self.bind(servicio_cortado=self._update_block)
+        estado = Portal(self.user_data_dir)
+        self.servicio_cortado = estado.estado_guardado() == "cortado"
+        threading.Thread(target=lambda: self._set_cortado(estado.consultar_estado() == "cortado"),
+                         daemon=True).start()
+        self._update_block()
         return self.sm
+
+    @mainthread
+    def _set_cortado(self, value):
+        self.servicio_cortado = value
+
+    def _update_block(self, *_):
+        self.wifi_blocked = self.servicio_cortado and not self.onu.unlocked
+
+    def blocked_popup(self):
+        box = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(10), size_hint_y=None)
+        box.bind(minimum_height=box.setter("height"))
+        box.add_widget(_wrap_label("Tu servicio de internet está cortado, por eso no puedes cambiar el nombre ni la "
+                                   "contraseña de tu Wi‑Fi.\n\nPaga tu deuda en «Mi cuenta» y, cuando el servicio "
+                                   "vuelva a estar activo, esta opción se habilita sola.", halign="center"))
+        pop = Popup(title="Servicio cortado", content=box, size_hint=(0.9, None), auto_dismiss=True)
+        go = RoundButton(text="Ver mi deuda", size_hint_y=None, height=dp(48), bg=GREEN)
+        go.bind(on_release=lambda *_: (pop.dismiss(), self.open_portal()))
+        close = RoundButton(text="Cerrar", size_hint_y=None, height=dp(44), bg=SOFT, color=DARK)
+        close.bind(on_release=lambda *_: pop.dismiss())
+        box.add_widget(go)
+        box.add_widget(close)
+        box.bind(height=lambda *_: setattr(pop, "height", box.height + dp(92)))
+        pop.height = box.height + dp(92)
+        pop.open()
 
     def open_url(self, url):
         open_in_browser(url)
@@ -1407,6 +1445,9 @@ class OnuApp(App):
         self.sm.current = "home"
 
     def open_onu(self):
+        if self.wifi_blocked:
+            self.blocked_popup()
+            return
         self.sm.transition.direction = "left"
         self.sm.current = "onu"
 
