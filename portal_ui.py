@@ -495,24 +495,34 @@ class PortalRoot(BoxLayout):
             st = card(L("[b]Servicio CORTADO[/b]", "20sp", (1, 1, 1, 1)),
                       L(motivo, "14sp", (1, 1, 1, 0.92)),
                       L(f"Paga [b]{money(deuda)}[/b] para reactivar tu servicio.", "14sp", (1, 1, 1, 0.95)),
-                      btn("Ver deuda", lambda: self.set_tab("facturas"), bg=(1, 1, 1, 1), color=RED, h=44),
                       btn("Reportar pago por WhatsApp", lambda: self._wa(
                           f"Hola, soy {c.get('nombre', '')} (código {c.get('codigo', '')}). Quiero pagar para "
                           f"reactivar mi servicio."), bg=(0.6, 0.15, 0.15, 1), h=44), bg=RED)
         b.add_widget(st)
+        # ---- deuda: lo primero que ve el cliente ----
         vencidas = sum(1 for f in d.pendientes if f.get("estado") == "vencida")
-        sub = (f"{len(d.pendientes)} factura(s)" + (f" · {vencidas} vencida(s)" if vencidas else "")
-               if d.pendientes else "Al día")
+        if deuda > 0:
+            sub = f"{len(d.pendientes)} factura(s) pendiente(s)" + (f" · {vencidas} vencida(s)" if vencidas else "")
+            b.add_widget(card(L("Tu deuda pendiente", "15sp", (1, 1, 1, 0.92)),
+                              L(f"[b]{money(deuda)}[/b]", "30sp", (1, 1, 1, 1)),
+                              L(esc(sub), "13sp", (1, 1, 1, 0.9)),
+                              btn("Cómo pagar", lambda: self._pagar(d.pendientes, deuda), bg=(1, 1, 1, 1), color=RED,
+                                  h=46),
+                              btn("Ver facturas", lambda: self.set_tab("facturas"), bg=(0.6, 0.15, 0.15, 1), h=42),
+                              bg=RED))
+        else:
+            b.add_widget(card(L("[b]No tienes deuda[/b]", "22sp", (1, 1, 1, 1), halign="center"),
+                              L("Estás al día en tus pagos. ¡Gracias!", "15sp", (1, 1, 1, 0.95), halign="center"),
+                              bg=GREEN))
         stats = consumo_stats(d.consumo)
         act = stats["actual"]
-        row = BoxLayout(size_hint_y=None, height=dp(112), spacing=dp(10))
-        row.add_widget(self._mini("Deuda pendiente", money(deuda), sub, RED if deuda > 0 else GREEN,
-                                  lambda: self.set_tab("facturas")))
-        row.add_widget(self._mini("Consumo este mes",
-                                  gb(float(act.get("descargaGB") or 0) + float(act.get("subidaGB") or 0)) if act else "—",
-                                  f"Bajada {gb(act.get('descargaGB'))} · Subida {gb(act.get('subidaGB'))}" if act else "",
-                                  DARK, lambda: self.set_tab("consumo")))
-        b.add_widget(row)
+        if act:
+            tot = float(act.get("descargaGB") or 0) + float(act.get("subidaGB") or 0)
+            cons = card(L("Consumo este mes", "13sp", MUTED), L(f"[b]{gb(tot)}[/b]", "19sp", DARK),
+                        L(f"Bajada {gb(act.get('descargaGB'))} · Subida {gb(act.get('subidaGB'))}", "12sp", MUTED))
+            cons.bind(on_touch_up=lambda w, t: self.set_tab("consumo")
+                      if w.collide_point(*t.pos) and abs(t.dy) < dp(6) else None)
+            b.add_widget(cons)
         plan = c.get("plan") or {}
         b.add_widget(card(Factory.Section(text="Mi plan"), kv_rows([
             ("Plan", esc(plan.get("nombre") or "—")), ("Velocidad", esc(plan.get("velocidad") or "—")),

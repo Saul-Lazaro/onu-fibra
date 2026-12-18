@@ -20,7 +20,10 @@ Misma arquitectura que `wifi-changer` (Kivy + Buildozer + GitHub Actions).
 Al abrir MaxsFibra aparece la pantalla de inicio con dos opciones:
 
 - **Mi Wi‑Fi**: lo de siempre (nombre y clave del Wi‑Fi de la ONU, equipos, bloqueo).
-- **Mi cuenta**: el portal de clientes RedPanel (antes la app aparte «Red Panel Clientes»):
+- **Mi cuenta**: el portal de clientes RedPanel (antes la app aparte «Red Panel Clientes»).
+  En la pestaña Inicio, bajo el estado del servicio, una tarjeta grande muestra la deuda
+  («Tu deuda pendiente S/ …» con *Cómo pagar*) o «No tienes deuda · Estás al día en tus pagos».
+  Además:
   estado del servicio (ACTIVO / CORTADO), facturas pendientes con *Cómo pagar* y envío del
   comprobante por WhatsApp, recibos pagados (filtro por año, compartir) y consumo de los
   últimos 12 meses (gráfico y tabla). Ingreso con **DNI/RUC** y **celular registrado**;
