@@ -78,7 +78,9 @@ KV = """
         Button:
             text: "Inicio"
             size_hint_x: None
-            width: dp(70)
+            width: dp(70) if app.access_ok else 0
+            opacity: 1 if app.access_ok else 0
+            disabled: not app.access_ok
             background_normal: ""
             background_color: 1, 1, 1, 0.16
             color: 1, 1, 1, 1
@@ -379,6 +381,7 @@ class PortalRoot(BoxLayout):
         if expired:
             self.logged = False
             self.d = None
+            App.get_running_app().portal_logged = False
             self.show_login(str(err))
             return
         if err is not None:
@@ -405,9 +408,20 @@ class PortalRoot(BoxLayout):
         self.hello = "Portal del cliente"
         self.title_text = self.empresa.nombre
         b = self.body()
-        b.add_widget(L(f"[b]{esc(self.empresa.nombre)}[/b]", "22sp", DARK, halign="center"))
-        b.add_widget(L("Consulta el estado de tu servicio, tus deudas, recibos y consumo.", "14sp", MUTED,
-                       halign="center"))
+        app = App.get_running_app()
+        if not app.access_ok:                         # primera pantalla de la app: bienvenida
+            self.hello = "Bienvenido"
+            self.title_text = "MaxsFibra"
+            from kivy.uix.image import Image
+            logo = Image(source=app.directory + "/logo.png", size_hint_y=None, height=dp(120), fit_mode="contain")
+            b.add_widget(logo)
+            b.add_widget(L("[b]MaxsFibra[/b]", "24sp", DARK, halign="center"))
+            b.add_widget(L("Ingresa con tu DNI y tu celular registrado para usar la app: tu Wi‑Fi y tu cuenta "
+                           "quedan vinculados a tu servicio.", "14sp", MUTED, halign="center"))
+        else:
+            b.add_widget(L(f"[b]{esc(self.empresa.nombre)}[/b]", "22sp", DARK, halign="center"))
+            b.add_widget(L("Consulta el estado de tu servicio, tus deudas, recibos y consumo.", "14sp", MUTED,
+                           halign="center"))
         user = Factory.Field(hint_text="DNI / RUC", input_filter="int", text=self.portal.usuario)
         pw = Factory.Field(hint_text="Número de celular registrado", input_filter="int", password=True)
         go = btn("Ingresar", lambda: self.do_login(user.text, pw.text, go))
@@ -420,6 +434,10 @@ class PortalRoot(BoxLayout):
         b.add_widget(c)
         b.add_widget(L("Si no puedes ingresar, comunícate con tu proveedor para registrar tu DNI y celular.",
                        "12sp", MUTED, halign="center"))
+        if not app.access_ok:
+            tech = Factory.LinkButton(text="Soy técnico")
+            tech.bind(on_release=lambda *_: app.onu.ask_unlock())
+            b.add_widget(tech)
 
     def do_login(self, usuario, clave, button):
         button.text = "Ingresando…"
@@ -430,7 +448,13 @@ class PortalRoot(BoxLayout):
 
         def ok(d):
             self.logged = True
+            self.tab = "inicio"
             self._show_data(d)
+            app = App.get_running_app()
+            first = not app.access_ok
+            app.portal_logged = True
+            if first:
+                app.go_home()                    # ya vinculado: a la pantalla de inicio
 
         self._run(work, ok, "Ingresando…")
         Clock.schedule_once(lambda *_: setattr(button, "text", "Ingresar") if not self.logged else None, 4)
@@ -444,6 +468,7 @@ class PortalRoot(BoxLayout):
             pop.dismiss()
             threading.Thread(target=self.portal.logout, daemon=True).start()
             self.d = None
+            App.get_running_app().portal_logged = False
             self.show_login()
 
         box.add_widget(btn("Cerrar sesión", go, bg=RED))

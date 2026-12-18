@@ -29,12 +29,18 @@ Al abrir MaxsFibra aparece la pantalla de inicio con dos opciones:
   últimos 12 meses (gráfico y tabla). Ingreso con **DNI/RUC** y **celular registrado**;
   la sesión queda guardada en el celular.
 
+**Ingreso obligatorio.** Al abrir la app sin sesión, la primera pantalla pide **DNI y
+celular** (bienvenida de MaxsFibra); hasta ingresar no se puede usar Mi Wi‑Fi ni Mi cuenta,
+y el botón atrás cierra la app. Así el celular queda vinculado al cliente de RedPanel. La
+sesión se guarda; *Salir* (cerrar sesión) vuelve al ingreso. Los técnicos entran con
+**«Soy técnico»** (la misma clave de desbloqueo de siempre).
+
 **Servicio cortado ⇒ «Mi Wi‑Fi» deshabilitado.** Si RedPanel informa el servicio como
 cortado (suspendido), la opción *Mi Wi‑Fi* aparece en gris («bloqueado») y al tocarla explica
 que debe pagar, con *Ver mi deuda*. El último estado se guarda en el celular (un cliente
 cortado suele no tener internet), no se borra al cerrar sesión y se actualiza al abrir la app
 o el portal; al pagar y quedar activo se habilita sola. El modo técnico no se bloquea.
-Solo aplica a clientes que ingresaron alguna vez a *Mi cuenta* en ese celular.
+Como el ingreso es obligatorio (abajo), aplica a todos los clientes.
 
 El portal usa la API de RedPanel por **HTTPS**: `https://redmax.maxsolution.pe/api/v1`
 (`/empresa`, `/auth/login`, `/auth/logout`, `/cliente`, `/facturas/pendientes`, `/recibos`,

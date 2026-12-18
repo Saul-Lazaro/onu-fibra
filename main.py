@@ -1392,6 +1392,8 @@ class OnuApp(App):
     portal = ObjectProperty(None, allownone=True)   # portal de clientes (se crea al abrirlo)
     servicio_cortado = BooleanProperty(False)       # según RedPanel (último estado conocido)
     wifi_blocked = BooleanProperty(False)           # cortado y sin modo técnico
+    portal_logged = BooleanProperty(False)          # el cliente ingresó con DNI y celular
+    access_ok = BooleanProperty(False)              # ingresó, o modo técnico activo
 
     def build(self):
         Builder.load_string(KV)
@@ -1407,6 +1409,11 @@ class OnuApp(App):
         self.onu.bind(unlocked=self._update_block)
         self.bind(servicio_cortado=self._update_block)
         estado = Portal(self.user_data_dir)
+        # Ingreso obligatorio al abrir la app (vincula el celular con el cliente de RedPanel)
+        self.portal_logged = estado.hay_sesion()
+        self.onu.bind(unlocked=self._update_access)
+        self.bind(portal_logged=self._update_access)
+        self._update_access()
         self.servicio_cortado = estado.estado_guardado() == "cortado"
         threading.Thread(target=lambda: self._set_cortado(estado.consultar_estado() == "cortado"),
                          daemon=True).start()
@@ -1416,6 +1423,15 @@ class OnuApp(App):
     @mainthread
     def _set_cortado(self, value):
         self.servicio_cortado = value
+
+    def _update_access(self, *_):
+        was = self.access_ok
+        self.access_ok = self.portal_logged or self.onu.unlocked
+        if not self.access_ok:
+            if self.sm.current != "portal":
+                self.open_portal()                   # pantalla de ingreso
+        elif not was and self.sm.current == "portal" and not self.portal_logged:
+            self.go_home()                           # entró un técnico desde el ingreso
 
     def _update_block(self, *_):
         self.wifi_blocked = self.servicio_cortado and not self.onu.unlocked
@@ -1441,10 +1457,15 @@ class OnuApp(App):
         open_in_browser(url)
 
     def go_home(self):
+        if not self.access_ok:
+            return
         self.sm.transition.direction = "right"
         self.sm.current = "home"
 
     def open_onu(self):
+        if not self.access_ok:
+            self.open_portal()
+            return
         if self.wifi_blocked:
             self.blocked_popup()
             return
@@ -1465,6 +1486,8 @@ class OnuApp(App):
     def _on_key(self, _window, key, *_):
         if key != 27:                                # 27 = botón atrás de Android / Esc
             return False
+        if not self.access_ok:
+            return False                             # en el ingreso: atrás cierra la app
         if self.sm.current == "portal" and self.portal is not None and self.portal.back():
             return True
         if self.sm.current != "home":
