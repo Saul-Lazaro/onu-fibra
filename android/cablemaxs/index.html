@@ -196,6 +196,8 @@ dt{color:var(--mut)}dd{margin:0}
 var APP_VERSION="1.5.0";
 function verText(){return "Versión "+APP_VERSION+(window.CM_PC?" · PC":"")}
 var DEFAULT_SERVER="http://191.168.40.4:80";
+/* MaxsFibra: usuario y contraseña predeterminados de Cable Maxs (ingreso automático) */
+var DEF_USER="cablemax",DEF_PASS="cablemax";
 var LIMIT=400;
 
 var $=function(i){return document.getElementById(i)};
@@ -373,7 +375,7 @@ function logout(){
  ls("sess",null);ss("sess",null);
  session=null;channels=[];filtered=[];cur=-1;list.innerHTML="";$("count").textContent="";
  $("cn").textContent="Selecciona un canal";$("cg").textContent="";hideMsg();
- $("p").value="";lockServer();$("dlg").classList.remove("show");$("login").classList.add("show");$("p").focus();
+ $("u").value=DEF_USER;$("p").value=DEF_PASS;lockServer();$("dlg").classList.remove("show");$("login").classList.add("show");$("go").focus();
 }
 
 $("lf").addEventListener("submit",function(e){
@@ -811,7 +813,8 @@ if(saved&&saved.m3u){
  $("u").value=saved.user;
  login(saved,!!ls("sess"));
 }else{
- $("u").focus();
+ $("u").value=DEF_USER;$("p").value=DEF_PASS;
+ login({srv:cleanServer($("s").value),user:DEF_USER,pass:DEF_PASS},true);
 }
 })();
 </script>
