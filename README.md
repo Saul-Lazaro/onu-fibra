@@ -15,7 +15,7 @@ contraseña de la etiqueta**, pueda:
 Misma arquitectura que `wifi-changer` (Kivy + Buildozer + GitHub Actions).
 
 
-## Pantalla de inicio: dos apps en una
+## Pantalla de inicio: tres apps en una
 
 Al abrir MaxsFibra aparece la pantalla de inicio con dos opciones:
 
@@ -57,6 +57,17 @@ Formato actual (revisado contra el servidor en dic. 2026):
 «Su sesión expiró»). Los pendientes salen de los recibos no pagados y de `meses_pendientes`;
 la deuda total es `cliente.deuda`. La app también entiende el formato antiguo.
 Código: `onuchanger/portal.py` (API y normalización) y `portal_ui.py` (pantallas).
+
+## Cable Maxs (TV en vivo)
+
+Tercera opción del inicio. Es la app Cable Maxs (v1.5.0) integrada: la página `cablemaxs/index.html`
+(con `hls.min.js` y `mpegts.js`) viaja dentro del APK y se abre en un WebView nativo
+(`java/com/onuchanger/tv/TvPanel.java`) encima de la app, igual que en la app original:
+video a pantalla completa, pantalla siempre encendida, gira con el sensor, teclas del control
+(menú/guía/adelantar = lista de canales, canal +/- = página, sin pausa). El botón atrás cierra
+primero lo que esté abierto en la página y luego vuelve al inicio de MaxsFibra. Como los canales
+llegan por `http://`, el manifiesto permite tráfico sin cifrar (`android/extra_manifest_application_arguments.xml`).
+La llave de firma propia de Cable Maxs no se usa ni se sube al repo: todo se firma con la llave de MaxsFibra.
 
 ## Compilar el APK (sin SDK en tu PC)
 
