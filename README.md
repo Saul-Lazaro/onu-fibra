@@ -60,8 +60,8 @@ Código: `onuchanger/portal.py` (API y normalización) y `portal_ui.py` (pantall
 
 ## Cable Maxs (TV en vivo)
 
-Tercera opción del inicio. Es la app Cable Maxs (v1.5.0) integrada: la página `cablemaxs/index.html`
-(con `hls.min.js` y `mpegts.js`) viaja dentro del APK y se abre en un WebView nativo
+Tercera opción del inicio. Es la app Cable Maxs (v1.5.0) integrada: la página `android/cablemaxs/index.html`
+(con `hls.min.js` y `mpegts.js`) viaja como asset de Android (`file:///android_asset/cablemaxs/`) y se abre en un WebView nativo
 (`java/com/onuchanger/tv/TvPanel.java`) encima de la app, igual que en la app original:
 video a pantalla completa, pantalla siempre encendida, gira con el sensor, teclas del control
 (menú/guía/adelantar = lista de canales, canal +/- = página, sin pausa). El botón atrás cierra

@@ -3,7 +3,7 @@ title = MaxsFibra
 package.name = onufibra
 package.domain = com.onuchanger
 source.dir = .
-source.include_exts = py,png,html,js
+source.include_exts = py,png
 source.exclude_dirs = tests, bin, .buildozer, .github, .git, __pycache__, java, android
 version = 0.2.0
 
@@ -30,8 +30,10 @@ android.allow_backup = False
 android.release_artifact = aab
 
 # Cable Maxs (TV en vivo): WebView nativo (java/com/onuchanger/tv/TvPanel.java) que abre
-# cablemaxs/index.html; los canales llegan por http, así que se permite tráfico sin cifrar.
+# android/cablemaxs/index.html; los canales llegan por http, así que se permite tráfico sin cifrar.
 android.add_src = java
+# La página va como asset de Android (igual que la app Cable Maxs original): file:///android_asset/cablemaxs/
+android.add_assets = android/cablemaxs:cablemaxs
 android.extra_manifest_application_arguments = ./android/extra_manifest_application_arguments.xml
 android.debug_artifact = apk
 

@@ -9,6 +9,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.ValueCallback;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -68,7 +70,18 @@ public class TvPanel {
                 if (Build.VERSION.SDK_INT >= 21) {
                     s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
                 }
-                web.setWebViewClient(new WebViewClient());
+                web.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                        if (req == null || !req.isForMainFrame()) return;
+                        String msg = "<html><body style='background:#1b2330;color:#fff;font-family:sans-serif;"
+                                + "text-align:center;padding:40px 20px'><h2>Cable Maxs no se pudo abrir</h2>"
+                                + "<p>Código: " + err.getErrorCode() + " · " + err.getDescription() + "</p>"
+                                + "<p style='color:#9ab'>" + req.getUrl() + "</p>"
+                                + "<p>Toca atrás para volver a MaxsFibra.</p></body></html>";
+                        view.loadDataWithBaseURL(null, msg, "text/html", "utf-8", null);
+                    }
+                });
                 web.setWebChromeClient(new WebChromeClient() {
                     @Override
                     public void onShowCustomView(View view, CustomViewCallback callback) {

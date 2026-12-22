@@ -1537,8 +1537,10 @@ class OnuApp(App):
         self.sm.current = "portal"
 
     def tv_url(self):
-        """Página de Cable Maxs que viaja dentro del APK (carpeta cablemaxs/)."""
-        return "file://" + os.path.join(self.directory, "cablemaxs", "index.html")
+        """Página de Cable Maxs: en Android va como asset del APK (android/cablemaxs/)."""
+        if platform == "android":
+            return "file:///android_asset/cablemaxs/index.html"
+        return "file://" + os.path.join(self.directory, "android", "cablemaxs", "index.html")
 
     def open_tv(self):
         """Cable Maxs (TV en vivo). En Android se abre en un WebView encima de la app;
