@@ -263,8 +263,8 @@ KV = """
                 bg: 0.106, 0.420, 0.208, 1
                 on_release: app.open_portal()
             HomeOption:
-                text: "[size=20sp][b]Cable Maxs[/b][/size]\\nTV en vivo: mira tus canales de cable en el celular o en el televisor"
-                bg: 0.098, 0.329, 0.627, 1
+                text: ("[size=20sp][b]Cable Maxs (bloqueado)[/b][/size]\\nTu servicio está cortado. Paga tu deuda para volver a ver tus canales" if app.wifi_blocked else "[size=20sp][b]Cable Maxs[/b][/size]\\nTV en vivo: mira tus canales de cable en el celular o en el televisor")
+                bg: (0.62, 0.66, 0.63, 1) if app.wifi_blocked else (0.098, 0.329, 0.627, 1)
                 on_release: app.open_tv()
             SoftButton:
                 text: "Salir de la aplicación"
@@ -1485,13 +1485,16 @@ class OnuApp(App):
 
     def _update_block(self, *_):
         self.wifi_blocked = self.servicio_cortado and not self.onu.unlocked
+        if self.wifi_blocked and self.tv_open():          # cortado mientras miraba TV: se cierra
+            from jnius import autoclass
+            autoclass("com.onuchanger.tv.TvPanel").close()
 
-    def blocked_popup(self):
+    def blocked_popup(self, que="cambiar el nombre ni la contraseña de tu Wi‑Fi"):
         box = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(10), size_hint_y=None)
         box.bind(minimum_height=box.setter("height"))
-        box.add_widget(_wrap_label("Tu servicio de internet está cortado, por eso no puedes cambiar el nombre ni la "
-                                   "contraseña de tu Wi‑Fi.\n\nPaga tu deuda en «Mi cuenta» y, cuando el servicio "
-                                   "vuelva a estar activo, esta opción se habilita sola.", halign="center"))
+        box.add_widget(_wrap_label("Tu servicio está cortado, por eso no puedes " + que + ".\n\nPaga tu deuda en "
+                                   "«Mi cuenta» y, cuando el servicio vuelva a estar activo, esta opción se "
+                                   "habilita sola.", halign="center"))
         pop = Popup(title="Servicio cortado", content=box, size_hint=(0.9, None), auto_dismiss=True)
         go = RoundButton(text="Ver mi deuda", size_hint_y=None, height=dp(48), bg=GREEN)
         go.bind(on_release=lambda *_: (pop.dismiss(), self.open_portal()))
@@ -1541,6 +1544,9 @@ class OnuApp(App):
         """Cable Maxs (TV en vivo). En Android se abre en un WebView encima de la app;
         con el botón atrás (cuando la página no tiene nada abierto) se vuelve aquí."""
         if not self.access_ok:
+            return
+        if self.wifi_blocked:
+            self.blocked_popup("ver los canales de Cable Maxs")
             return
         url = self.tv_url()
         if platform == "android":

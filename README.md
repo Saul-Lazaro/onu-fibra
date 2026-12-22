@@ -67,6 +67,7 @@ video a pantalla completa, pantalla siempre encendida, gira con el sensor, tecla
 (menú/guía/adelantar = lista de canales, canal +/- = página, sin pausa). El botón atrás cierra
 primero lo que esté abierto en la página y luego vuelve al inicio de MaxsFibra. Como los canales
 llegan por `http://`, el manifiesto permite tráfico sin cifrar (`android/extra_manifest_application_arguments.xml`).
+Si el servicio está cortado (RedPanel), Cable Maxs se bloquea igual que «Mi Wi‑Fi» y, si estaba abierto, se cierra.
 La llave de firma propia de Cable Maxs no se usa ni se sube al repo: todo se firma con la llave de MaxsFibra.
 
 ## Compilar el APK (sin SDK en tu PC)
