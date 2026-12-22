@@ -6,6 +6,8 @@ import threading
 from urllib.parse import quote
 
 from kivy.app import App
+from kivy.logger import Logger
+from kivy.utils import platform
 from kivy.clock import Clock, mainthread
 from kivy.uix.scrollview import ScrollView
 from kivy.core.window import Window
@@ -260,6 +262,10 @@ KV = """
                 text: "[size=20sp][b]Mi cuenta[/b][/size]\\nEstado del servicio, deudas, recibos pagados y consumo de internet"
                 bg: 0.106, 0.420, 0.208, 1
                 on_release: app.open_portal()
+            HomeOption:
+                text: "[size=20sp][b]Cable Maxs[/b][/size]\\nTV en vivo: mira tus canales de cable en el celular o en el televisor"
+                bg: 0.098, 0.329, 0.627, 1
+                on_release: app.open_tv()
             SoftButton:
                 text: "Salir de la aplicación"
                 on_release: app.stop()
@@ -1526,6 +1532,46 @@ class OnuApp(App):
             self.portal.on_enter()
         self.sm.transition.direction = "left"
         self.sm.current = "portal"
+
+    def tv_url(self):
+        """Página de Cable Maxs que viaja dentro del APK (carpeta cablemaxs/)."""
+        return "file://" + os.path.join(self.directory, "cablemaxs", "index.html")
+
+    def open_tv(self):
+        """Cable Maxs (TV en vivo). En Android se abre en un WebView encima de la app;
+        con el botón atrás (cuando la página no tiene nada abierto) se vuelve aquí."""
+        if not self.access_ok:
+            return
+        url = self.tv_url()
+        if platform == "android":
+            try:
+                from jnius import autoclass
+                act = autoclass("org.kivy.android.PythonActivity").mActivity
+                autoclass("com.onuchanger.tv.TvPanel").open(act, url)
+            except Exception as e:  # noqa: BLE001
+                Logger.exception("Cable Maxs: %s", e)
+            return
+        open_in_browser(url)
+
+    def tv_open(self):
+        if platform != "android":
+            return False
+        try:
+            from jnius import autoclass
+            return bool(autoclass("com.onuchanger.tv.TvPanel").isOpen())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def on_pause(self):
+        if self.tv_open():
+            from jnius import autoclass
+            autoclass("com.onuchanger.tv.TvPanel").pause()
+        return True
+
+    def on_resume(self):
+        if self.tv_open():
+            from jnius import autoclass
+            autoclass("com.onuchanger.tv.TvPanel").resume()
 
     def _on_key(self, _window, key, *_):
         if key != 27:                                # 27 = botón atrás de Android / Esc
