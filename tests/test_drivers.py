@@ -601,6 +601,27 @@ def test_zte_legacy_change_wifi(ztel):
     assert sent["IF_ACTION"] == "apply" and sent["_InstID"] == "DEV.WIFI.AP5" and "Frm_ESSID" not in sent
 
 
+def test_zte_legacy_other_page_names_single_network(ztel):
+    """F670L V9.0: el menú trae otros nombres de página y la red viene sin número de instancia."""
+    ztel.state["alt"] = {"menu": ["status_dev_info_t.gch", "net_wlan_basic_t.gch", "net_wlan_secu_t.gch"],
+                         "ssid": "net_wlan_basic_t.gch", "sec": "net_wlan_secu_t.gch"}
+    conn = Connection(ztel.host, "zte", "admin", "ClaveZTE1")
+    ov = connect(conn)
+    assert [(n.ssid, n.extra["psk"]) for n in ov.networks] == [("ZTE-Casa", "Vieja2G123")]
+    change_wifi_each(conn, [(ov.networks[0], "Casa-V9", "ClaveV9nueva", "ClaveV9nueva")])
+    ap = ztel.state["aps"][0]
+    assert ap["ESSID"] == "Casa-V9" and ap["KeyPassphrase"] == "ClaveV9nueva"
+
+
+def test_zte_legacy_unknown_pages_gives_masked_diag(ztel):
+    ztel.state["alt"] = {"menu": ["status_dev_info_t.gch", "net_wlan_raro_t.gch"], "ssid": "x", "sec": "y"}
+    conn = Connection(ztel.host, "zte", "admin", "ClaveZTE1")
+    ov = connect(conn)
+    assert not ov.networks and "No se encontraron" in ov.wifi_note
+    assert "net_wlan_raro_t.gch" in ov.wifi_diag and "Vieja2G123" not in ov.wifi_diag
+    assert "ClaveZTE1" not in ov.wifi_diag
+
+
 def test_zte_legacy_wrong_password_single_attempt(ztel):
     from onuchanger.base import WrongPassword
     conn = Connection(ztel.host, "zte", "admin", "mala")

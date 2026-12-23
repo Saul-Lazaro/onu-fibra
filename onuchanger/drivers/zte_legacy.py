@@ -50,6 +50,37 @@ def transfer_values(page: str) -> dict[int, dict[str, str]]:
     return out
 
 
+SSID_KEYS = ("ESSID", "SSID", "SSIDName", "WLANName", "Ssid")
+
+
+def _with_ssid(vals: dict[int, dict[str, str]], key: bool = False) -> dict[int, dict[str, str]]:
+    """Normaliza el nombre del campo de la red a ESSID. Si la página trae una sola red sin número
+    de instancia (Transfer_meaning('ESSID','…')), se toma como la red 0."""
+    out: dict[int, dict[str, str]] = {}
+    for i, v in vals.items():
+        v = dict(v)
+        k = next((k for k in SSID_KEYS if k in v), None)
+        if k and k != "ESSID":
+            v["ESSID"] = v[k]
+        if k:
+            v["_ssid_key"] = k
+        out[i] = v
+    if key:
+        return out
+    if not any(i >= 0 and "ESSID" in v for i, v in out.items()) and "ESSID" in out.get(-1, {}):
+        out[0] = {**out.pop(-1)}
+    return out if any(i >= 0 and "ESSID" in v for i, v in out.items()) else {}
+
+
+def _mask(v: str) -> str:
+    v = str(v)
+    if len(v) <= 2 or v.isdigit() and len(v) <= 3 or v.upper() in ("TRUE", "FALSE", "NULL", "SUCC"):
+        return v
+    if re.fullmatch(r"[A-Z][A-Za-z]*(\.[A-Za-z0-9{}]+)+\.?", v):      # rutas tipo DEV.WIFI.AP1
+        return v
+    return f"<{len(v)} car.>"
+
+
 def _token(page: str, name: str) -> str | None:
     for pat in (rf'{name}["\']?\)\.value\s*=\s*["\']?(\w+)', rf'{name}["\']\s*,\s*["\'](\w+)["\']',
                 rf'name=["\']?{name}["\']?[^>]*value=["\']?(\w+)', rf'id=["\']?{name}["\']?[^>]*value=["\']?(\w+)'):
@@ -98,6 +129,7 @@ class ZteLegacyDriver(OnuDriver):
         super().__init__(*a, **kw)
         self.session_token = ""
         self.session.headers.update({"Referer": self.host + "/"})
+        self._found = None
 
     @classmethod
     def matches(cls, homepage_html: str, headers: dict) -> bool:
@@ -225,15 +257,95 @@ class ZteLegacyDriver(OnuDriver):
         raise NotSupportedError("Esta versión del panel ZTE no tiene la página esperada"
                                 + (f" ({last.__class__.__name__})." if last else "."))
 
+    # --- páginas del menú -----------------------------------------------------
+    def _discover(self) -> list[str]:
+        """Nombres de páginas .gch que aparecen en el menú de esta ONU (cada firmware cambia)."""
+        if self._found is not None:
+            return self._found
+        names: list[str] = []
+        texts = []
+        for path in ("/template.gch", "/start.ghtml", "/getpage.gch?pid=1002&nextpage=template.gch"):
+            try:
+                texts.append(self._get(path, check=False))
+            except Exception:
+                continue
+        for t in list(texts):
+            for src in re.findall(r"<script[^>]+src=[\"']([^\"']+\.js)", t, re.I)[:6]:
+                try:
+                    texts.append(self._get(src if src.startswith("/") else "/" + src.lstrip("./"), check=False))
+                except Exception:
+                    pass
+        for t in texts:
+            for n in re.findall(r"([A-Za-z0-9_]+\.gch)", t):
+                if n not in names and n not in ("template.gch", "getpage.gch"):
+                    names.append(n)
+        self._found = names
+        return names
+
+    def _candidates(self, base: tuple[str, ...], words: tuple[str, ...]) -> tuple[str, ...]:
+        extra = [n for n in self._discover() if "wlan" in n.lower() and any(w in n.lower() for w in words)]
+        return tuple(dict.fromkeys(list(base) + extra))
+
+    def _diag(self, tried: list[tuple[str, str]]) -> str:
+        """Resumen sin datos privados (valores tapados) para ajustar el driver a este firmware."""
+        out = ["ZTE panel antiguo · páginas del menú: " + ", ".join(self._discover()[:120])]
+        for name, page in tried:
+            out.append(f"== {name} ({len(page)} bytes)")
+            for idx, vals in sorted(transfer_values(page).items()):
+                out.append(f"  [{idx}] " + ", ".join(f"{k}={_mask(v)}" for k, v in vals.items()))
+            p = _Forms()
+            try:
+                p.feed(page)
+            except Exception:
+                pass
+            for f in p.forms:
+                out.append("  form: " + ", ".join(f"{i.get('name')}({i.get('type', 'text')})" for i in f["inputs"]))
+            for m in re.findall(r"<select[^>]*(?:name|id)=[\"']?(\w+)[^>]*>(.*?)</select>", page, re.I | re.S)[:6]:
+                opts = re.findall(r"<option[^>]*value=[\"']?([^\"'> ]*)", m[1], re.I)
+                out.append(f"  select {m[0]}: {opts[:10]}")
+            for line in re.findall(r"[^\n]*(?:ESSID|SSID|KeyPassphrase|WPAKey|IF_INDEX|InstID)[^\n]*", page)[:25]:
+                out.append("  js: " + re.sub(r"(['\"])([^'\"]{3,})\1", lambda m: m.group(1) + _mask(m.group(2)) + m.group(1),
+                                             line.strip())[:220])
+        return "\n".join(out)[:20000]
+
     # --- Wi‑Fi --------------------------------------------------------------
     def get_wifi_networks(self) -> list[WifiNetwork]:
-        ssid_name, ssid_page = self._page(SSID_PAGES)
-        vals = transfer_values(ssid_page)
+        tried: list[tuple[str, str]] = []
         try:
-            sec_name, sec_page = self._page(SEC_PAGES)
-            sec = transfer_values(sec_page)
-        except NotSupportedError:
-            sec_name, sec = "", {}
+            nets = self._wifi(tried)
+        except NotSupportedError as e:
+            e.diag = self._diag(tried)
+            raise
+        return nets
+
+    def _wifi(self, tried: list) -> list[WifiNetwork]:
+        ssid_name, ssid_page, vals = "", "", {}
+        for n in self._candidates(SSID_PAGES, ("essid", "ssid", "basic")):
+            try:
+                name, page = self._page((n,))
+            except NotSupportedError:
+                continue
+            tried.append((name, page))
+            v = _with_ssid(transfer_values(page))
+            if v:
+                ssid_name, ssid_page, vals = name, page, v
+                break
+        if not ssid_name:
+            raise NotSupportedError("No se encontraron redes Wi‑Fi en el panel de esta ONU ZTE.")
+        sec_name, sec = "", {}
+        for n in self._candidates(SEC_PAGES, ("secr", "secu", "wpa", "auth", "key")):
+            if n == ssid_name and any("KeyPassphrase" in x or "PreSharedKey" in x for x in vals.values()):
+                sec_name, sec = n, vals
+                break
+            try:
+                name, page = self._page((n,))
+            except NotSupportedError:
+                continue
+            tried.append((name, page))
+            tv = transfer_values(page)
+            if any(k in x for x in tv.values() for k in ("KeyPassphrase", "PreSharedKey", "WPAKey")):
+                sec_name, sec = name, _with_ssid(tv, key=True) or tv
+                break
         enabled = {}
         try:
             _, st = self._page(STATUS_PAGES)
@@ -246,6 +358,10 @@ class ZteLegacyDriver(OnuDriver):
         for i, v in sorted(vals.items()):
             if i < 0 or "ESSID" not in v:
                 continue
+            for k in ("WPAKey",):
+                if k in sec.get(i, {}) and "KeyPassphrase" not in sec[i]:
+                    sec[i]["KeyPassphrase"] = sec[i][k]
+                    sec[i]["_psk_key"] = k
             inst = v.get("_InstID") or sec.get(i, {}).get("_InstID") or f"DEV.WIFI.AP{i + 1}"
             en = v.get("Enable", enabled.get(i, "1"))
             sv = sec.get(i, {})
@@ -253,7 +369,8 @@ class ZteLegacyDriver(OnuDriver):
                 real_psk(sec.get(-1, {}).get("KeyPassphrase", "")) if i == 0 else "")
             nets.append(WifiNetwork(
                 id=str(i), ssid=v["ESSID"], band=_band_for(inst, i), enabled=str(en).strip() in ("1", "true"),
-                extra={"psk": psk, "inst": inst, "ssid_page": ssid_name, "sec_page": sec_name}))
+                extra={"psk": psk, "inst": inst, "ssid_page": ssid_name, "sec_page": sec_name,
+                       "ssid_key": v.get("_ssid_key", "ESSID"), "psk_key": sv.get("_psk_key", "KeyPassphrase")}))
         if not nets:
             raise NotSupportedError("No se encontraron redes Wi‑Fi en el panel de esta ONU ZTE.")
         return nets
@@ -294,12 +411,12 @@ class ZteLegacyDriver(OnuDriver):
         inst = network.extra.get("inst") or f"DEV.WIFI.AP{idx + 1}"
         if ssid is not None:
             validate_ssid(ssid)
-            self._apply(network.extra.get("ssid_page") or SSID_PAGES[0], idx, inst, {"ESSID": ssid})
+            self._apply(network.extra.get("ssid_page") or SSID_PAGES[0], idx, inst, {network.extra.get("ssid_key") or "ESSID": ssid})
         if password is not None:
             validate_wifi_password(password)
             if not network.extra.get("sec_page"):
                 raise NotSupportedError("Esta versión del panel ZTE no permite cambiar la clave desde la app.")
-            self._apply(network.extra["sec_page"], idx, inst, {"KeyPassphrase": password})
+            self._apply(network.extra["sec_page"], idx, inst, {network.extra.get("psk_key") or "KeyPassphrase": password})
         # Confirmar leyendo otra vez (si la ONU ya cortó el Wi‑Fi, la lectura falla y se informa como corte).
         now = {n.id: n for n in self.get_wifi_networks()}.get(network.id)
         if now is not None:

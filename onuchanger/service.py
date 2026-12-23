@@ -44,6 +44,7 @@ class Overview:
     devices_note: str = ""
     can_rename: bool = True        # False: solo se puede cambiar la clave
     can_block: bool = True         # False: la lista de equipos es solo para ver
+    wifi_diag: str = ""            # resumen sin datos privados cuando no se encontraron las redes
 
 
 def suggest_host() -> str:
@@ -140,6 +141,7 @@ def connect(conn: Connection) -> Overview:
                     ov.wifi_note = "No hay redes Wi‑Fi encendidas en esta ONU."
             except NotSupportedError as e:
                 ov.wifi_note = str(e)
+                ov.wifi_diag = getattr(e, "diag", "") or ""
             if ov.networks and not d.can_rename_wifi:
                 ov.wifi_note = (f"En {d.brand} la app por ahora solo cambia la clave; el nombre de la red "
                                 "se cambia desde el panel web.")

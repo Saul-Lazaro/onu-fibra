@@ -515,6 +515,12 @@ KV = """
                     text: root.wifi_note
                     height: (self.texture_size[1] + dp(4)) if root.wifi_note else 0
                 SoftButton:
+                    text: "Enviar diagnóstico de esta ONU"
+                    height: dp(46) if root.wifi_diag else 0
+                    opacity: 1 if root.wifi_diag else 0
+                    disabled: not root.wifi_diag
+                    on_release: root.share_diagnostic(root.wifi_note, extra=root.wifi_diag)
+                SoftButton:
                     text: "Ocultar contraseña actual" if root.show_current else "Mostrar contraseña actual"
                     height: dp(46) if root.can_wifi else 0
                     opacity: 1 if root.can_wifi else 0
@@ -700,6 +706,7 @@ class Root(BoxLayout):
     update_status = StringProperty("")
     updating = BooleanProperty(False)
     wifi_note = StringProperty("")
+    wifi_diag = StringProperty("")
     devices_note = StringProperty("")
     status = StringProperty("Conéctate al Wi‑Fi de tu ONU y escribe el usuario y la contraseña de la etiqueta.")
     status_color = ListProperty(list(MUTED))
@@ -750,12 +757,16 @@ class Root(BoxLayout):
 
         threading.Thread(target=target, daemon=True).start()
 
-    def share_diagnostic(self, error=""):
-        """Junta la página de inicio de la ONU (sin la contraseña) y abre «Compartir»."""
+    def share_diagnostic(self, error="", extra=""):
+        """Junta la página de inicio de la ONU (sin la contraseña) y abre «Compartir».
+        `extra`: resumen del panel ya iniciado (valores tapados) cuando no se encontró el Wi‑Fi."""
         host, brand, user = self.ids.host.text.strip(), self.ids.brand.text, self.ids.user.text.strip()
         version = App.get_running_app().version_text
 
         def work():
+            if extra:
+                return (f"MaxsFibra {version} · diagnóstico de ONU\nDirección: {host} · Marca: {brand}\n"
+                        f"Error: {error}\n\n{extra}")
             return diagnose.collect(host, brand=brand, username=user, error=error, version=version)
 
         def done(text):
@@ -1029,6 +1040,7 @@ class Root(BoxLayout):
         self._connecting = None
         self.ids.user.text = conn.username
         self.wifi_note = ov.wifi_note
+        self.wifi_diag = ov.wifi_diag
         self.devices_note = ov.devices_note
         for n in ov.networks:
             # Cada red con su nombre y sus propios casilleros de clave (sin casilla para

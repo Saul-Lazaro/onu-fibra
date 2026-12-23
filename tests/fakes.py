@@ -798,6 +798,20 @@ function Login(){{ var r = Math.round(Math.random()*89999999)+10000000; getObj("
 
     def page(self, name):
         st = self.state
+        alt = st.get("alt")
+        if alt:   # firmware con otros nombres de página y una sola red sin número de instancia
+            if name == alt.get("ssid"):
+                a = st["aps"][0]
+                return self.send(f"<html><script>var session_token = '{st['sess']}';"
+                                 f"Transfer_meaning('SSID','{a['ESSID']}');Transfer_meaning('_InstID','{a['_InstID']}');"
+                                 f"Transfer_meaning('Enable','1');</script><form><input type=hidden name=IF_ACTION>"
+                                 f"<input type=hidden name=SSID></form></html>")
+            if name == alt.get("sec"):
+                a = st["aps"][0]
+                return self.send(f"<html><script>Transfer_meaning('KeyPassphrase','{a['KeyPassphrase']}');"
+                                 f"Transfer_meaning('_InstID','{a['_InstID']}');</script></html>")
+            if name.startswith("net_wlanm"):
+                return self.send("<html>no</html>", 404)
         if name == "net_wlanm_essid1_t.gch":
             rows = [(i, {"ESSID": a["ESSID"], "Enable": a["Enable"], "_InstID": a["_InstID"]}) for i, a in st["aps"].items()]
             fields = ["ESSID", "Enable", "ESSIDHideEnable"]
@@ -838,7 +852,9 @@ function Login(){{ var r = Math.round(Math.random()*89999999)+10000000; getObj("
         if not self._logged():
             return self.login_page()
         if p.path == "/template.gch":
-            return self.send(f"<html><script>var session_token = '{st['sess']}';</script></html>")
+            menu = "".join(f"<a href=\"getpage.gch?pid=1002&nextpage={n}\">x</a>"
+                           for n in (st.get("alt") or {}).get("menu", ()))
+            return self.send(f"<html><script>var session_token = '{st['sess']}';</script>{menu}</html>")
         if p.path == "/getpage.gch":
             return self.page(parse_qs(p.query).get("nextpage", [""])[0])
         return self.send("no", 404)
@@ -880,8 +896,10 @@ function Login(){{ var r = Math.round(Math.random()*89999999)+10000000; getObj("
             ap = next((a for a in st["aps"].values() if a["_InstID"] == f.get("_InstID")), None)
             if ap is None:
                 return self.send("<script>Transfer_meaning('IF_ERRORSTR','InstIDError');</script>")
+            if st.get("alt") and "SSID" in f:
+                ap["ESSID"] = f["SSID"]
             for k in ("ESSID", "KeyPassphrase"):
-                if k in f and (name.startswith("net_wlanm_essid") if k == "ESSID" else name.startswith("net_wlanm_secrity")):
+                if k in f and (name.startswith(("net_wlanm_essid", "net_wlan_basic")) if k == "ESSID" else name.startswith(("net_wlanm_secrity", "net_wlan_secu"))):
                     ap[k] = f[k]
             return self.page(name)
         return self.send("no", 404)
